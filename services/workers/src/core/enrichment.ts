@@ -28,8 +28,14 @@ import {
 	extendProviderPlanWithAliases,
 	type IidRegistryAdapter,
 } from './iid-registry';
-import type { CompactParseResult } from './parse';
-import { resolveFallbackUrl, resolveStructuredDocumentTarget } from './structured-targets';
+import { normalizeLegacyDocument } from './legacy-document';
+import { type CompactParseResult, hasVerifiedIpfsDocument } from './parse';
+import {
+	isSchemaOrgStructuredDocument,
+	isSchemaOrgTermInput,
+	resolveFallbackUrl,
+	resolveStructuredDocumentTarget,
+} from './structured-targets';
 
 export const WEBSITE_ARTIFACT_TYPE_ALLOWLIST = ['opengraph', 'favicon', 'brand'] as const;
 const warnedLegacyLadders = new WeakSet<IidLadderAdapter>();
@@ -220,11 +226,18 @@ export function deriveEnrichmentPlan(input: {
 	classificationResult: WorkerClassificationResult;
 	rawInput: string | null;
 }): EnrichmentPlan {
-	const structuredTarget = resolveStructuredDocumentTarget(input.parseResult?.structuredDocument);
-	const targetUrl =
-		input.classificationResult.targetUrl ??
-		structuredTarget.url ??
-		resolveFallbackUrl(input.parseResult, input.rawInput);
+	const structuredDocument = input.parseResult?.structuredDocument;
+	const structuredTarget = resolveStructuredDocumentTarget(structuredDocument);
+	// A schema.org vocabulary term atom has no target (FR-23). For a schema.org
+	// document FR-21 is the only source: the stored classification target, the
+	// remote final URL, the canonical id and the raw input are not read (FR-26).
+	const targetUrl = isSchemaOrgTermInput(input.rawInput ?? input.parseResult?.normalizedInput)
+		? undefined
+		: isSchemaOrgStructuredDocument(structuredDocument)
+			? structuredTarget.url
+			: (input.classificationResult.targetUrl ??
+				structuredTarget.url ??
+				resolveFallbackUrl(input.parseResult, input.rawInput));
 
 	const identity = input.classificationResult.identity ?? input.parseResult?.identity;
 	const plan: EnrichmentPlan = {
@@ -258,24 +271,42 @@ export function deriveEnrichmentPlan(input: {
 }
 
 /**
- * Keeps the existing structured-document projection in the enrichment
- * completion transaction. Identity-derived projections remain deliberately
- * unplugged until the public resolver package provides resolved presentation
- * data and provenance.
+ * The `data_resolved` and `search_text` an enrichment completion promotes, or
+ * `undefined` to leave both stored values as they are (FR-34).
+ *
+ * `parseResult` is the persisted parse result the enrichment claim returned.
+ * For parse kind `ipfs` it alone decides (FR-20): only a verified document
+ * (`hasVerifiedIpfsDocument`) is promoted, normalized, whichever branch would
+ * otherwise apply; any other IPFS result promotes nothing. For every other
+ * kind an identity plan promotes provider-artifact presentation as before,
+ * and a structured document is promoted normalized (FR-19).
  */
 export function buildEnrichmentCompletionPromotedFields(
 	plan: EnrichmentPlan,
-	artifacts: EnrichmentRunResult['artifacts'] = []
+	artifacts: EnrichmentRunResult['artifacts'],
+	parseResult: CompactParseResult | null
 ): EnrichmentCompletionPromotedFields | undefined {
+	if (parseResult?.kind === 'ipfs') {
+		return hasVerifiedIpfsDocument(parseResult)
+			? buildStructuredDocumentPromotedFields(parseResult.structuredDocument)
+			: undefined;
+	}
+
 	if (plan.identity) {
 		return buildIdentityPromotedFields(plan, artifacts);
 	}
 
-	if (plan.structuredDocument?.topLevelType !== 'object') {
+	return buildStructuredDocumentPromotedFields(plan.structuredDocument);
+}
+
+function buildStructuredDocumentPromotedFields(
+	structuredDocument: CompactParseResult['structuredDocument']
+): EnrichmentCompletionPromotedFields | undefined {
+	if (structuredDocument?.topLevelType !== 'object') {
 		return undefined;
 	}
 
-	const dataResolved = toRecordMaybe(plan.structuredDocument.data);
+	const dataResolved = toRecordMaybe(normalizeLegacyDocument(structuredDocument.data));
 	if (!dataResolved) {
 		return undefined;
 	}
@@ -307,6 +338,12 @@ export function buildClassifiedInputFromPlan(plan: EnrichmentPlan): ClassifiedAt
 		plan.structuredDocument?.topLevelType === 'object'
 			? (toRecordMaybe(plan.structuredDocument.data) ?? {})
 			: {};
+	// Execution-only copy for providers (FR-26): a schema.org document passes
+	// no `url` or `sameAs` of its own; `url` is set to the selected target
+	// below. Nothing built here is stored.
+	const providerDocument = isSchemaOrgStructuredDocument(plan.structuredDocument)
+		? withoutKeys(documentData, ['url', 'sameAs'])
+		: documentData;
 	const name = resolveDisplayText(documentData.name);
 	const description = resolveDisplayText(documentData.description);
 	const hints: NonNullable<ClassifiedAtomInput['hints']> = {
@@ -322,7 +359,7 @@ export function buildClassifiedInputFromPlan(plan: EnrichmentPlan): ClassifiedAt
 			plan.classificationResult.schemaType
 		),
 		jsonLd: {
-			...documentData,
+			...providerDocument,
 			'@context': resolveString(documentData['@context']) ?? SCHEMA_ORG_CONTEXT,
 			'@type':
 				plan.classificationResult.schemaType ?? resolveString(documentData['@type']) ?? 'Thing',
@@ -675,6 +712,13 @@ function isSpotifyTrackUrl(value: string | undefined): boolean {
 	} catch {
 		return false;
 	}
+}
+
+function withoutKeys(
+	value: Record<string, unknown>,
+	keys: readonly string[]
+): Record<string, unknown> {
+	return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
 }
 
 function toRecordMaybe(value: unknown): Record<string, unknown> | undefined {
