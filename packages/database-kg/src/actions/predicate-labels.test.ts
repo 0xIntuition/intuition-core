@@ -1,0 +1,127 @@
+import { describe, expect, test } from 'bun:test';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+
+import { BASELINE_PREDICATES } from '../seeds/predicates';
+import {
+	BASELINE_PREDICATE_IDS,
+	listPredicateRefinementCandidates,
+	refinePredicateLabel,
+} from './predicate-labels';
+import type { KgActionDb } from './types';
+
+const dialect = new PgDialect();
+const ID = `0xa632a94306ab1d56${'0'.repeat(48)}`;
+
+function executingDb(result: Record<string, unknown>[] | Error = []) {
+	const queries: { sql: string; params: unknown[] }[] = [];
+	const db = {
+		async execute(query: SQL) {
+			const rendered = dialect.sqlToQuery(query);
+			queries.push({ sql: rendered.sql.replace(/\s+/g, ' ').trim(), params: rendered.params });
+			if (result instanceof Error) throw result;
+			return result;
+		},
+	} as unknown as KgActionDb;
+	return { db, queries };
+}
+
+describe('baseline predicates', () => {
+	test('no baseline slug can collide with a refined slug', () => {
+		for (const predicate of BASELINE_PREDICATES) {
+			expect(predicate.slug).not.toMatch(/-[0-9a-f]{16}$/);
+		}
+	});
+
+	test('every baseline id is excluded from refinement', () => {
+		expect(BASELINE_PREDICATE_IDS).toEqual(BASELINE_PREDICATES.map((p) => p.id));
+	});
+});
+
+describe('listPredicateRefinementCandidates', () => {
+	test('selects lazy rows with a named node, excluding baseline ids, 200 at most', async () => {
+		const { db, queries } = executingDb([{ id: ID, name: 'has type' }]);
+		expect(await listPredicateRefinementCandidates(db)).toEqual([{ id: ID, name: 'has type' }]);
+		const sql = queries[0]?.sql ?? '';
+		expect(sql).toContain('WHERE p.label = p.id AND p.slug = p.id AND p.id <> ALL ($1::text[])');
+		expect(sql).toContain("jsonb_typeof(n.data_resolved->'name') = 'string'");
+		expect(sql).toContain("btrim(n.data_resolved->>'name') <> ''");
+		expect(sql).toContain('ORDER BY p.id LIMIT $2');
+		expect(queries[0]?.params).toEqual([[...BASELINE_PREDICATE_IDS], 200]);
+	});
+
+	test('rejects a limit above one tick', async () => {
+		const { db } = executingDb();
+		await expect(listPredicateRefinementCandidates(db, { limit: 201 })).rejects.toThrow();
+	});
+});
+
+describe('refinePredicateLabel', () => {
+	test('writes label, slug and updated_at only, guarded by label = id and slug = id', async () => {
+		const { db, queries } = executingDb([{ id: ID }]);
+		expect(
+			await refinePredicateLabel(db, {
+				id: ID,
+				label: 'has type',
+				slug: 'has-type-a632a94306ab1d56',
+			})
+		).toEqual({ outcome: 'refined' });
+		expect(queries[0]?.sql).toBe(
+			'UPDATE kg.predicates SET label = $1, slug = $2, updated_at = now() WHERE id = $3 AND label = id AND slug = id RETURNING id'
+		);
+	});
+
+	test('reports a row the guard no longer matches as unchanged', async () => {
+		const { db } = executingDb([]);
+		expect(
+			await refinePredicateLabel(db, {
+				id: ID,
+				label: 'has type',
+				slug: 'has-type-a632a94306ab1d56',
+			})
+		).toEqual({ outcome: 'unchanged' });
+	});
+
+	test('reports a slug unique violation as a conflict, wrapped or not', async () => {
+		const violation = Object.assign(new Error('duplicate key'), {
+			code: '23505',
+			constraint_name: 'predicates_slug_unique',
+		});
+		for (const error of [
+			violation,
+			Object.assign(new Error('Failed query'), { cause: violation }),
+		]) {
+			const { db } = executingDb(error);
+			expect(
+				await refinePredicateLabel(db, { id: ID, label: 'x', slug: 'x-a632a94306ab1d56' })
+			).toEqual({ outcome: 'slug_conflict' });
+		}
+		const { db } = executingDb(new Error('connection reset'));
+		await expect(
+			refinePredicateLabel(db, { id: ID, label: 'x', slug: 'x-a632a94306ab1d56' })
+		).rejects.toThrow('connection reset');
+	});
+
+	test('refuses a baseline id, a slug without the id suffix and an empty or long label', async () => {
+		const { db, queries } = executingDb([{ id: ID }]);
+		const baselineId = BASELINE_PREDICATE_IDS.find((value) => value.startsWith('0x'))!;
+		const cases = [
+			{ id: baselineId, label: 'x', slug: `x-${baselineId.slice(2, 18)}` },
+			{ id: ID, label: 'has type', slug: 'has-type' },
+			{ id: ID, label: 'has type', slug: 'has-type-0000000000000000' },
+			{ id: ID, label: 'has type', slug: 'Has_Type-a632a94306ab1d56' },
+			{ id: ID, label: '   ', slug: 'predicate-a632a94306ab1d56' },
+			{ id: ID, label: 'x'.repeat(201), slug: 'x-a632a94306ab1d56' },
+		];
+		for (const input of cases) {
+			await expect(refinePredicateLabel(db, input)).rejects.toThrow();
+		}
+		expect(queries).toHaveLength(0);
+		await refinePredicateLabel(db, {
+			id: ID,
+			label: 'x'.repeat(200),
+			slug: 'predicate-a632a94306ab1d56',
+		});
+		expect(queries).toHaveLength(1);
+	});
+});

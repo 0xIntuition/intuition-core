@@ -43,6 +43,13 @@
       "when": 1791150173859,
       "tag": "0005_odd_selene",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796418510112,
+      "tag": "0006_classy_kang",
+      "breakpoints": true
     }
   ]
 }
