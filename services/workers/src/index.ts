@@ -1,3 +1,4 @@
+import type { IpfsGatewayPool } from './core/ipfs-resolver';
 import { createWorkerIdentityRuntime } from './core/worker-bootstrap';
 import { CircuitBreaker } from './shared/circuit-breaker';
 import { loadWorkerConfig } from './shared/config';
@@ -62,7 +63,12 @@ async function runKgWorkerMode(workerMode: KgWorkerMode): Promise<void> {
 	const isParseWorker = workerMode === 'kg-parse-worker';
 	const isClassificationWorker = workerMode === 'kg-classification-worker';
 	const heartbeat = new Heartbeat(workerMode);
-	const circuits = createKgDependencyCircuits(workerMode);
+	// One gateway pool per parse-worker process: its rate buckets, caps,
+	// cooldowns and circuits outlive a supervised restart of the loops.
+	const ipfsPool = isParseWorker
+		? (await import('./core/ipfs-resolver')).createIpfsGatewayPool(config)
+		: undefined;
+	const circuits = createKgDependencyCircuits(workerMode, ipfsPool);
 	const collectMetrics = () => collectRuntimeMetrics(workerMode, heartbeat, circuits);
 	const lifecycle = startLifecycleServer({
 		port: isParseWorker
@@ -128,17 +134,37 @@ async function runKgWorkerMode(workerMode: KgWorkerMode): Promise<void> {
 				// future async pool init, etc.).
 				lifecycle.setReady(true);
 				try {
-					if (isParseWorker) {
+					if (isParseWorker && ipfsPool) {
 						const { runKgParsingWorker } = await import('./kg/atom-parsing');
-						await runKgParsingWorker({
-							db: connection.db,
-							...identityRuntime,
-							config,
-							logger,
-							metrics,
+						const { runAlongsideIpfsResolveLoop, runKgIpfsResolveLoop } = await import(
+							'./kg/ipfs-resolve'
+						);
+						// The IPFS resolve loop (FR-14) runs beside the parse loop in this
+						// process. It shares the database circuit only; gateway outcomes
+						// never reach the parser circuit or stop the parse loop.
+						await runAlongsideIpfsResolveLoop({
 							signal: lifecycle.signal,
-							heartbeat,
-							circuits,
+							main: (signal) =>
+								runKgParsingWorker({
+									db: connection.db,
+									...identityRuntime,
+									config,
+									logger,
+									metrics,
+									signal,
+									heartbeat,
+									circuits,
+								}),
+							resolveLoop: (signal) =>
+								runKgIpfsResolveLoop({
+									db: connection.db,
+									config,
+									pool: ipfsPool,
+									database: circuits.database,
+									logger,
+									metrics,
+									signal,
+								}),
 						});
 					} else if (isClassificationWorker) {
 						const { runKgClassificationWorker } = await import('./kg/atom-classification');
@@ -200,14 +226,22 @@ async function runKgWorkerMode(workerMode: KgWorkerMode): Promise<void> {
 	}
 }
 
-function createKgDependencyCircuits(workerMode: KgWorkerMode): KgWorkerCircuits {
+function createKgDependencyCircuits(
+	workerMode: KgWorkerMode,
+	ipfsPool?: IpfsGatewayPool
+): KgWorkerCircuits {
 	const database = createCircuit(workerMode, 'database-kg');
 	const runtime = createCircuit(workerMode, runtimeDependencyFor(workerMode));
+	// Per-gateway circuits appear in the existing breaker gauges, named by host.
+	const gateways: DependencyCircuit[] = (ipfsPool?.gateways ?? []).map((gateway) => ({
+		dependency: gateway.circuitName,
+		circuit: gateway.circuit,
+	}));
 
 	return {
 		database: database.circuit,
 		runtime: runtime.circuit,
-		all: [database, runtime],
+		all: [database, runtime, ...gateways],
 	};
 }
 
