@@ -1,0 +1,7 @@
+{
+	"description": "A raw (0x55) block holding a schema.org document. The document is the block itself.",
+	"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+	"codec": "raw",
+	"blockBase64": "eyJAY29udGV4dCI6Imh0dHBzOi8vc2NoZW1hLm9yZy8iLCJAdHlwZSI6IlRoaW5nIiwibmFtZSI6IiAgQWRhICAiLCJkZXNjcmlwdGlvbiI6IiIsImltYWdlIjoibnVsbCIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYWRhIn0=",
+	"documentBase64": "eyJAY29udGV4dCI6Imh0dHBzOi8vc2NoZW1hLm9yZy8iLCJAdHlwZSI6IlRoaW5nIiwibmFtZSI6IiAgQWRhICAiLCJkZXNjcmlwdGlvbiI6IiIsImltYWdlIjoibnVsbCIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYWRhIn0="
+}

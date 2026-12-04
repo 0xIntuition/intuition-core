@@ -1,0 +1,15 @@
+{
+	"description": "Documents that are not schema.org documents are returned unchanged.",
+	"cases": [
+		{ "input": { "@type": "Thing", "name": "  Ada  ", "description": "", "url": "null" } },
+		{ "input": { "@context": "https://schema.org//", "name": "  Ada  ", "image": "" } },
+		{ "input": { "@context": "https://schema.org/docs", "name": " null " } },
+		{ "input": { "@context": "https://www.schema.org", "name": " null " } },
+		{ "input": { "@context": "HTTPS://SCHEMA.ORG", "name": " null " } },
+		{ "input": { "@context": ["https://schema.org"], "name": " null " } },
+		{ "input": { "@context": { "@vocab": "https://schema.org/" }, "name": " null " } },
+		{ "input": [{ "@context": "https://schema.org", "name": " null " }] },
+		{ "input": "https://schema.org" },
+		{ "input": null }
+	]
+}

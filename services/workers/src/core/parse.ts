@@ -1,5 +1,24 @@
 import type { ParseResult } from '@0xintuition/atom-parser/types';
 import type { NormalizedAtomIdentity, SemanticContractProvenance } from './identity-contract';
+import { normalizeLegacyDocument } from './legacy-document';
+
+/**
+ * Revision of the persisted parse result (FR-10). Every parse completion
+ * writes it; a stored parse result without `revision` is revision 1. Raise it
+ * whenever the persisted shape or the promotion rules change, so the stale
+ * parse backfill selects atoms parsed under an older revision.
+ */
+export const PARSE_RESULT_REVISION = 4;
+
+/**
+ * What a parse recorded about an IPFS atom's document (FR-8). `reason` is the
+ * rejection reason, or the cache row's `last_outcome` when `unavailable`.
+ */
+export type IpfsParseStatus = {
+	cid: string;
+	status: 'resolved' | 'pending' | 'unavailable' | 'rejected';
+	reason?: string;
+};
 
 export type CompactParseResult = {
 	// IID is a Core persistence kind produced only by the public inspection
@@ -28,6 +47,10 @@ export type CompactParseResult = {
 	};
 	identifiers?: Record<string, unknown>;
 	hints?: Record<string, unknown>;
+	/** Present on every result written by `buildParseCompletion`; absent means revision 1. */
+	revision?: number;
+	/** Present on every IPFS result written by `buildParseCompletion`. */
+	ipfs?: IpfsParseStatus;
 };
 
 export function toCompactParseResult(result: ParseResult): CompactParseResult {
@@ -89,9 +112,7 @@ export function toCompactParseResult(result: ParseResult): CompactParseResult {
 						data: result.structuredDocument.data,
 					}
 				: undefined,
-			hints: {
-				gatewayUrl: result.gatewayUrl,
-			},
+			// No `hints`: the gateway URL is configuration and is never persisted.
 		};
 	}
 
@@ -164,6 +185,56 @@ export function toCompactParseResult(result: ParseResult): CompactParseResult {
 	};
 }
 
+export type ParseRawType = 'string' | 'json' | 'http_uri' | 'ipfs_uri' | 'iid';
+
+/** The `raw_type` a parse completion promotes for each parse kind (FR-9). */
+export function rawTypeForParseKind(kind: CompactParseResult['kind']): ParseRawType {
+	switch (kind) {
+		case 'ipfs':
+			return 'ipfs_uri';
+		case 'url':
+			return 'http_uri';
+		case 'json':
+			return 'json';
+		case 'iid':
+			return 'iid';
+		default:
+			return 'string';
+	}
+}
+
+/**
+ * True when an IPFS parse result records a document read from a verified
+ * block: `ipfs.status` is `resolved` and the structured document came from
+ * the resolver (source `resolved_ipfs`). Reads the result and nothing else,
+ * so a result written before `ipfs` existed fails it (FR-20).
+ */
+export function hasVerifiedIpfsDocument(result: CompactParseResult): boolean {
+	return (
+		result.kind === 'ipfs' &&
+		result.ipfs?.status === 'resolved' &&
+		result.structuredDocument?.source === 'resolved_ipfs' &&
+		result.structuredDocument.data !== undefined
+	);
+}
+
+/**
+ * The document a parse result may promote into `data_resolved`: the
+ * normalized structured document, or `undefined` when there is none. An IPFS
+ * result promotes only a verified document (`hasVerifiedIpfsDocument`). The
+ * persisted `structuredDocument.data` itself stays raw.
+ */
+export function resolvePromotedDocument(result: CompactParseResult): unknown {
+	const data = result.structuredDocument?.data;
+	if (data === undefined) {
+		return undefined;
+	}
+	if (result.kind === 'ipfs' && !hasVerifiedIpfsDocument(result)) {
+		return undefined;
+	}
+	return normalizeLegacyDocument(data);
+}
+
 /**
  * Builds the parse-stage search projection from understood parser output.
  *
@@ -171,17 +242,24 @@ export function toCompactParseResult(result: ParseResult): CompactParseResult {
  * normalized value preserves legacy search behavior. IID payloads require
  * resolved presentation data and are never promoted verbatim. This helper does
  * not inspect prefixes or attempt to recognize IID grammar.
+ *
+ * Display fields come from the promoted (normalized) document only. For an
+ * IPFS atom whose document has a name or description, the search text is
+ * those two values and never the CID.
  */
 export function resolveParseSearchText(result: CompactParseResult): string {
 	if (result.kind === 'iid') {
 		return '';
 	}
 
-	const structuredData = toRecordMaybe(result.structuredDocument?.data);
+	const structuredData = toRecordMaybe(resolvePromotedDocument(result));
 	const name = resolveDisplayString(structuredData?.name);
 	const description = resolveDisplayString(structuredData?.description);
+	const hasDisplayText = name !== undefined || description !== undefined;
 	const identityCandidates =
-		result.kind === 'json' ? [] : [result.canonicalId, result.normalizedInput];
+		result.kind === 'json' || (result.kind === 'ipfs' && hasDisplayText)
+			? []
+			: [result.canonicalId, result.normalizedInput];
 
 	return Array.from(
 		new Set(
@@ -192,6 +270,57 @@ export function resolveParseSearchText(result: CompactParseResult): string {
 	)
 		.join(' ')
 		.slice(0, 20_000);
+}
+
+/** Fields a parse completion promotes onto `kg.nodes`. */
+export type ParseCompletionPromotedFields = {
+	searchText: string;
+	rawType: ParseRawType;
+	iid?: string;
+	dataResolved?: unknown;
+};
+
+export type ParseCompletion = {
+	/** The parse result to persist: the input plus `revision` and, for IPFS, `ipfs`. */
+	data: CompactParseResult;
+	promotedFields: ParseCompletionPromotedFields;
+};
+
+/**
+ * Builds what a parse completion writes (FR-8, FR-9, FR-10, FR-20): the
+ * persisted result stamped with `PARSE_RESULT_REVISION` and the IPFS status,
+ * `raw_type` from the parse kind, `iid` for a valid IID, the normalized
+ * document, and search text from the normalized display fields.
+ *
+ * `ipfs` is required for parse kind `ipfs` and refused for every other kind.
+ */
+export function buildParseCompletion(input: {
+	result: CompactParseResult;
+	ipfs?: IpfsParseStatus;
+}): ParseCompletion {
+	const { result, ipfs } = input;
+	if (result.kind === 'ipfs' && !ipfs) {
+		throw new Error('An IPFS parse completion requires its ipfs status.');
+	}
+	if (result.kind !== 'ipfs' && ipfs) {
+		throw new Error(`A ${result.kind} parse completion cannot carry an ipfs status.`);
+	}
+
+	const data: CompactParseResult = {
+		...result,
+		...(ipfs ? { ipfs: { ...ipfs } } : {}),
+		revision: PARSE_RESULT_REVISION,
+	};
+	const dataResolved = resolvePromotedDocument(data);
+	return {
+		data,
+		promotedFields: {
+			searchText: resolveParseSearchText(data),
+			rawType: rawTypeForParseKind(data.kind),
+			...(data.identity ? { iid: data.identity.canonical } : {}),
+			...(dataResolved !== undefined ? { dataResolved } : {}),
+		},
+	};
 }
 
 function resolveDisplayString(value: unknown): string | undefined {
