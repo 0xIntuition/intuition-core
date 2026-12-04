@@ -102,6 +102,66 @@ graph-degree data from the adjacency projections (`inDegree`, `outDegree`,
 `neighborKindCounts`, `predicateCounts`; `null` until the atom participates in
 a triple). `404 not_found` if absent or not public.
 
+### Semantic atom reads and `display`
+
+With `API_ATOM_SEMANTIC_READS_ENABLED=true`, atom responses (`GET /api/atoms`,
+`GET /api/atoms/:id`, `GET /api/iids/:iid/atoms` and the terms embedded by
+`?expand=terms`) also carry the semantic envelope, including an optional
+`display` object derived from `dataResolved`:
+
+| Field | Value |
+| --- | --- |
+| `name` | The first usable `name`, `title`, `displayName` or `headline` |
+| `description` | The first usable `description` or `summary` |
+| `image` | An image URL a client can load (rules below) |
+| `imageUri` | The original `ipfs://` value, only when `image` was built from one |
+
+- A string that trims to `""`, `"null"` or `"undefined"` counts as absent, so
+  the next candidate field is used.
+- An `http`, `https` or `data:image/` image is returned as stored, with no
+  `imageUri`.
+- An `ipfs://<cid>[/<path>]` image (also written `ipfs://ipfs/<cid>[/<path>]`)
+  is returned as `<API_IPFS_GATEWAY_BASE_URL>/ipfs/<cid>[/<path>]`, with the
+  original value in `imageUri`. The gateway defaults to `https://ipfs.io`. Its
+  URL is sent to every client, so it must not hold a credential.
+- Any other image value (`javascript:`, `file:`, a relative path, a malformed
+  `ipfs://` value) is omitted.
+- `display` is omitted when nothing usable remains.
+
+```json
+"display": {
+  "name": "Ada",
+  "description": "Mathematician",
+  "image": "https://ipfs.io/ipfs/bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku/a.png",
+  "imageUri": "ipfs://bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku/a.png"
+}
+```
+
+With the setting off (the default), responses keep their existing shape and
+carry no `display` field.
+
+### Values that change when atoms are processed again
+
+No field is added, removed or renamed by legacy schema.org and IPFS atom
+support. The API returns stored rows, so whatever the setting says, atoms the
+workers process again can show new values in existing fields:
+
+- `rawType`: atoms stored as `string` can become `ipfs_uri`, `http_uri` or
+  `json`.
+- `dataResolved`: for an `ipfs://` atom, the schema.org document fetched from
+  IPFS and checked against its CID, with empty and `"null"` values removed.
+  Other atoms whose parse finds a structured document get the same cleanup.
+- `classificationType`: schema.org vocabulary atoms, `caip10:` account atoms
+  and some `Thing` atoms get a more specific type.
+- `parseResult` (detail only) gains `revision` and, for `ipfs://` atoms, an
+  `ipfs` object with the CID and the document's status (`pending`,
+  `resolved`, `unavailable` or `rejected`). It no longer carries a gateway URL.
+- `classificationResult` (detail only) may gain `refinement`.
+- Stage statuses, attempts and timestamps change as the atoms are processed
+  again, and `q` matches the new search text.
+- `GET /api/predicates` returns a readable `label` and `slug` for predicates
+  that were created from an atom with a name.
+
 ### `GET /api/atoms/:id/artifacts`
 
 Enrichment artifacts attached to the atom — one row per provider output
