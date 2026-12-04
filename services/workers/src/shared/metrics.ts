@@ -13,6 +13,13 @@ const COUNTER_HELP: Record<string, string> = {
 	atom_workers_supervisor_restarts_total: 'Worker supervisor restart count.',
 	atom_workers_watchdog_timeouts_total: 'Worker heartbeat watchdog timeout count.',
 	atom_workers_dead_letter_total: 'Worker dead-lettered row count observed by this worker.',
+	atom_workers_ipfs_fetch_total: 'IPFS gateway requests by gateway host and outcome code.',
+	atom_workers_ipfs_cache_total: 'IPFS document cache reads during parse by result.',
+	atom_workers_ipfs_documents_total: 'IPFS document attempts by result.',
+	atom_workers_ipfs_requeued_nodes_total:
+		'Nodes requeued for parse after their IPFS document settled.',
+	atom_workers_predicate_labels_refined_total:
+		'Lazily created predicates handled by label refinement.',
 };
 
 const GAUGE_HELP: Record<string, string> = {
@@ -26,7 +33,59 @@ const GAUGE_HELP: Record<string, string> = {
 	atom_workers_breaker_failures: 'Current circuit breaker failure count.',
 	atom_workers_breaker_open_for_ms: 'Current circuit breaker open duration in milliseconds.',
 	atom_workers_uptime_ms: 'Worker uptime in milliseconds.',
+	atom_workers_ipfs_pending_documents:
+		'Pending IPFS documents, new (never deferred) or deferred, sampled each tick.',
 };
+
+/** FR-13 outcome code of one gateway response. */
+export const IPFS_FETCH_OUTCOMES = [
+	'ok',
+	'rate_limited',
+	'not_found',
+	'gateway_error',
+	'oversized',
+	'no_raw_support',
+	'hash_mismatch',
+] as const;
+export type IpfsFetchOutcome = (typeof IPFS_FETCH_OUTCOMES)[number];
+
+export const IPFS_CACHE_RESULTS = ['hit', 'miss', 'corrupt'] as const;
+export type IpfsCacheResult = (typeof IPFS_CACHE_RESULTS)[number];
+
+/** FR-13 result of one CID attempt; `stale` is a refused write (FR-31). */
+export const IPFS_DOCUMENT_RESULTS = [
+	'resolved',
+	'counted',
+	'deferred',
+	'released',
+	'unavailable',
+	'stale',
+] as const;
+export type IpfsDocumentResult = (typeof IPFS_DOCUMENT_RESULTS)[number];
+
+export const PREDICATE_REFINEMENT_RESULTS = ['refined', 'slug_conflict'] as const;
+export type PredicateRefinementResult = (typeof PREDICATE_REFINEMENT_RESULTS)[number];
+
+const BARE_HOST = /^[A-Za-z0-9.-]+(:\d{1,5})?$/;
+
+/**
+ * The `gateway` label value: the host (with port) only, never a URL, path,
+ * query or credential (FR-29, FR-37). A value that is neither a bare host nor
+ * a parseable URL is labeled `invalid`.
+ */
+export function gatewayMetricLabel(gateway: string): string {
+	const trimmed = gateway.trim();
+	if (BARE_HOST.test(trimmed)) {
+		return trimmed.toLowerCase();
+	}
+	if (URL.canParse(trimmed)) {
+		const host = new URL(trimmed).host;
+		if (BARE_HOST.test(host)) {
+			return host;
+		}
+	}
+	return 'invalid';
+}
 
 export class WorkerMetrics {
 	private readonly startedAt = Date.now();
@@ -56,6 +115,65 @@ export class WorkerMetrics {
 			{ worker: input.worker, stage: input.stage },
 			input.value ?? 1
 		);
+	}
+
+	/** One gateway request. `gateway` may be a host or a base URL; only the host is kept. */
+	incrementIpfsFetch(input: { gateway: string; outcome: IpfsFetchOutcome; value?: number }): void {
+		this.incrementCounter(
+			'atom_workers_ipfs_fetch_total',
+			{ gateway: gatewayMetricLabel(input.gateway), outcome: input.outcome },
+			input.value ?? 1
+		);
+	}
+
+	incrementIpfsCache(result: IpfsCacheResult, value = 1): void {
+		this.incrementCounter('atom_workers_ipfs_cache_total', { result }, value);
+	}
+
+	incrementIpfsDocuments(outcome: IpfsDocumentResult, value = 1): void {
+		this.incrementCounter('atom_workers_ipfs_documents_total', { outcome }, value);
+	}
+
+	incrementIpfsRequeuedNodes(value = 1): void {
+		this.incrementCounter('atom_workers_ipfs_requeued_nodes_total', {}, value);
+	}
+
+	incrementPredicateLabelsRefined(result: PredicateRefinementResult, value = 1): void {
+		this.incrementCounter('atom_workers_predicate_labels_refined_total', { result }, value);
+	}
+
+	/** Sampled each tick from the `pending` row counts. */
+	setIpfsPendingDocuments(input: { new: number; deferred: number }): void {
+		this.setGauge('atom_workers_ipfs_pending_documents', { kind: 'new' }, input.new);
+		this.setGauge('atom_workers_ipfs_pending_documents', { kind: 'deferred' }, input.deferred);
+	}
+
+	/**
+	 * Registers every IPFS and predicate series at zero, so each metric appears
+	 * with its help text from the first scrape. Existing values are kept.
+	 */
+	initializeIpfsMetrics(input: { gateways: readonly string[] }): void {
+		for (const gateway of input.gateways) {
+			for (const outcome of IPFS_FETCH_OUTCOMES) {
+				this.incrementIpfsFetch({ gateway, outcome, value: 0 });
+			}
+		}
+		for (const result of IPFS_CACHE_RESULTS) {
+			this.incrementIpfsCache(result, 0);
+		}
+		for (const outcome of IPFS_DOCUMENT_RESULTS) {
+			this.incrementIpfsDocuments(outcome, 0);
+		}
+		this.incrementIpfsRequeuedNodes(0);
+		for (const result of PREDICATE_REFINEMENT_RESULTS) {
+			this.incrementPredicateLabelsRefined(result, 0);
+		}
+		for (const kind of ['new', 'deferred'] as const) {
+			const key = sampleKey('atom_workers_ipfs_pending_documents', { kind });
+			if (!this.gauges.has(key)) {
+				this.setGauge('atom_workers_ipfs_pending_documents', { kind }, 0);
+			}
+		}
 	}
 
 	recordDuration(metric: string, durationMs: number): void {
