@@ -47,6 +47,7 @@ erDiagram
   KG_TRIPLES ||--o{ KG_ADJACENCY : projects
   KG_TRIPLES ||--o| KG_TRIPLE_PATTERN_STATS : aggregates
   KG_PREDICATES ||--o| KG_PREDICATE_STATS : aggregates
+  KG_NODES }o..o| KG_IPFS_DOCUMENTS : "parse_result CID maps to cid"
   TS_EVENT_STORE ||--o{ TS_TYPED_EVENTS : normalizes
   TS_EVENT_STORE ||--o{ TS_PROJECTION_CHECKPOINTS : advances
   TS_TYPED_EVENTS ||--o{ TS_TERM : creates
@@ -76,7 +77,17 @@ created triple count, deposits, withdrawals, and last activity timestamps.
 Atoms live in `kg.nodes`. Important columns:
 
 - `id`: deterministic protocol atom id.
-- `raw_type`: one of `string`, `json`, `http_uri`, or `ipfs_uri`.
+- `raw_type`: one of five values. Projections insert `string`; the parse
+  worker then sets it on every parse completion from the parse kind:
+
+  | Parse kind | `raw_type` |
+  | --- | --- |
+  | `ipfs` (an `ipfs://` reference to a CID) | `ipfs_uri` |
+  | `url` | `http_uri` |
+  | `json` | `json` |
+  | `iid` | `iid` |
+  | anything else, including a malformed `ipfs://` URI | `string` |
+
 - `data`, `data_hex`, `data_resolved`: original and resolved atom payloads.
 - `status`, `visibility`: public API reads only serve `active` + `public`.
 - `created_by`: KG account that created the row, when known.
@@ -87,9 +98,17 @@ Atoms live in `kg.nodes`. Important columns:
 - `processing_meta`, `*_attempts`, `*_error`, `*_lease_expires_at`: worker
   retry, lease, and error state.
 - `search_text`: denormalized search text used by the read API.
+- `parse_result`: the stored parse result. It carries `revision` (the parse
+  worker's parse revision; a result without it is revision 1) and, for an
+  IPFS atom, `ipfs` with `status` (`resolved`, `pending`, `unavailable` or
+  `rejected`), the canonical `cid` and, when not resolved, a `reason`. An
+  IPFS atom's parse result never holds a gateway URL.
 
 Indexes cover public created-at scans, raw payload de-duplication, creator
 history, classification filters, and stale worker lease recovery.
+`idx_nodes_ipfs_unresolved_cid` indexes the CID of IPFS atoms whose document
+is `pending` or `unavailable`, so the requeue step can find the atoms waiting
+on a document that has just been resolved.
 
 ### `kg.triples`
 
@@ -118,6 +137,13 @@ baseline predicates such as `references`, `follows`, `has-tag`, and
 Each row has a unique `slug`, human `label`, optional inverse predicate, and
 semantic flags (`is_transitive`, `is_symmetric`, `is_hierarchical`,
 `is_social`, `is_market`).
+
+A predicate that a projection creates lazily for a triple starts with its id
+as both `label` and `slug`. Once its atom has a name, the parse worker's
+resolve loop sets `label` to the trimmed name (at most 200 characters) and
+`slug` to a slug of the name followed by `-` and the first 16 hex digits of
+the id, and logs `kg predicate refined`. Baseline predicates and rows whose
+label or slug was changed by anything else are never touched.
 
 `kg.predicate_stats` stores aggregate counts, distinct subject/object counts,
 average degrees, and selectivity scores.
@@ -148,6 +174,43 @@ Rows are keyed by artifact id and include:
 `(node_id, url)`, with precomputed `domain`, `source`, optional `artifact_id`,
 `is_primary`, and metadata. A partial unique index allows at most one primary
 URL per atom.
+
+### `kg.ipfs_documents`
+
+`kg.ipfs_documents` is the parse worker's cache of IPFS documents, one row per
+canonical CID (base58 for CIDv0, base32 for CIDv1). The parse stage reads it
+and never makes a gateway request; the resolve loop beside the parse worker
+fetches pending rows through a rate-limited gateway pool, verifies them and
+stores them. Important columns:
+
+- `cid`: the primary key, as the parser emits it.
+- `status`: `pending`, `resolved` or `unavailable`.
+- `codec`: `raw`, `dag-pb`, `json` or `dag-json`.
+- `block`, `byte_length`: the verified raw block, not the extracted file, so
+  any reader can recheck `sha256(block)` against the CID. Set only when
+  `resolved`.
+- `source_gateway`, `fetched_at`: the host that served the block, and when.
+  A host only, never a URL or a credential.
+- `attempts`: attempts in which every gateway of the pool gave an answer
+  about the CID itself (a hash mismatch, an oversized block, not found, no raw
+  support). At 8 the row becomes `unavailable`.
+- `deferrals`: consecutive attempts in which at least one gateway timed out,
+  failed, rate limited or was skipped. They never make a row `unavailable`.
+  Rows never deferred are claimed first.
+- `last_outcome`: `hash_mismatch`, `oversized`, `not_found`, `no_raw_support`
+  or `cache_corrupt`.
+- `next_attempt_at`: when the row may be tried again. Counted answers back
+  off from 5 minutes to 24 hours, deferrals from 30 seconds to 6 hours.
+- `claim_token`, `claim_expires_at`: the claim of the process fetching the
+  row. A write that does not match the live claim changes nothing.
+
+Check constraints keep a resolved row complete, `byte_length` equal to the
+block length, and claims on pending rows only. `idx_ipfs_documents_due`
+orders pending rows by `deferrals`, `next_attempt_at` and `cid`. The table
+holds public documents and no secret; about 45 MB covers the mainnet
+documents. Commands that read and reset it are in
+[configuration.md](./configuration.md#ipfs-documents), and the mainnet
+backfill is in [run-your-own-node.md](./run-your-own-node.md#6-mainnet-legacy-ipfs-atoms).
 
 ### `kg.events`
 

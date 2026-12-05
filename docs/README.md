@@ -5,7 +5,7 @@ Start here:
 | Guide | What it covers |
 | --- | --- |
 | **[releases/v0.1.0-rc.2.md](./releases/v0.1.0-rc.2.md)** | current RC artifacts, immutable digests, operator recipes, support notes, and known limitations |
-| **[run-your-own-node.md](./run-your-own-node.md)** | clone → boot → first atom → triples → classify/enrich → index the chain |
+| **[run-your-own-node.md](./run-your-own-node.md)** | clone → boot → first atom → triples → classify/enrich → index the chain → mainnet IPFS backfill |
 | **[api-reference.md](./api-reference.md)** | every endpoint with real request/response payloads and error shapes |
 | **[local-devnet.md](./local-devnet.md)** | fully self-contained: Anvil + the real contracts + your own indexed chain |
 | **[architecture.md](./architecture.md)** | the pipeline, the two databases, deterministic identity, reliability model |
@@ -22,6 +22,7 @@ Start here:
 | **[enrichment-providers.md](./enrichment-providers.md)** | what works keyless, and how to get each provider key |
 | **[writing-a-classification-plugin.md](./writing-a-classification-plugin.md)** | extend classification to your domain — with a runnable example package |
 | **[writing-an-enrichment-plugin.md](./writing-an-enrichment-plugin.md)** | add a new metadata source — artifacts, schemas, fail-soft rules |
+| **[specs/legacy-schema-org-atoms.md](./specs/legacy-schema-org-atoms.md)** | accepted spec: resolving, verifying, classifying, and enriching Portal-era IPFS schema.org atoms on mainnet |
 | **[troubleshooting.md](./troubleshooting.md)** | the failure modes we've actually hit, with fixes |
 
 Repo-level: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·

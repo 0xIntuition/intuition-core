@@ -45,6 +45,7 @@ automatically.
 | `API_AUTH` | `public-read` | `open` \| `public-read` \| `gated` — see run-your-own-node.md |
 | `API_ALLOWED_ORIGINS` | *(empty = allow all)* | comma-separated CORS origins |
 | `API_ATOM_SEMANTIC_READS_ENABLED` | `false` | expose additive `raw`, `identity`, `classification`, `context`, `resolution`, and `display` atom fields; existing fields remain present |
+| `API_IPFS_GATEWAY_BASE_URL` | `https://ipfs.io` | public IPFS gateway that `display.image` points at for an `ipfs://` image (semantic reads only); `http(s)` without user info, query or fragment; empty means the default. Every client receives it, so never put a key in it |
 
 ## Explorer (`apps/explorer`)
 
@@ -61,15 +62,16 @@ automatically.
 | `WORKERS_CONCURRENCY` | `4` | |
 | `WORKERS_LEASE_MS` | `60000` | processing-stage lease; stuck leases are reaped automatically |
 | `WORKERS_MAX_ATTEMPTS` | `5` | per stage |
-| `WORKERS_PARSE_REMOTE_FETCH` | `true` | fetch remote URLs during parse |
+| `WORKERS_RECONCILE_INTERVAL_MS` | `10000` | worker reconcile interval; also the retry wait of `kg-requeue-stale-parse` |
+| `WORKERS_PARSE_REMOTE_FETCH` | `true` | HTTP inspection of URL atoms during parse, and nothing else; it does not control IPFS gateway requests (see [IPFS documents](#ipfs-documents)) |
 | `WORKERS_PARSE_ALLOW_HTTP` | `false` | plain-http fetches off by default |
 | `WORKERS_PARSE_ALLOW_PRIVATE_NETWORKS` | `false` | block loopback, RFC1918, and link-local IP ranges during remote parse fetches |
-| `WORKERS_PARSE_IPFS_GATEWAY_BASE_URL` | unset | optional IPFS gateway |
+| `WORKERS_PARSE_IPFS_GATEWAY_BASE_URL` and the other `WORKERS_IPFS_*` settings | see [IPFS documents](#ipfs-documents) | IPFS gateway requests are made by the parse worker's resolve loop, never by the parse stage |
 | `WORKERS_PROCESSING_SCOPE` | `full` | `full`, `music`, `podcasts`, or `music-and-podcasts`; scoped modes gate enrichment only |
 | `WORKERS_IID_READ_ENABLED` | `false` | enable IID parse/classification reads after package and persistence compatibility is verified |
 | `WORKERS_IID_RESOLUTION_ENABLED` | `false` | independently enable IID provider resolution; keep off until IID reads are enabled and stable |
 
-When `WORKERS_PARSE_REMOTE_FETCH=true`, the parse worker fetches user-supplied URLs over HTTPS with private-network (`WORKERS_PARSE_ALLOW_PRIVATE_NETWORKS=false`) and plain-HTTP (`WORKERS_PARSE_ALLOW_HTTP=false`) guards enabled by default. Production operators should pair these application-level checks with container/network-level outbound egress allow-listing or disable remote parse fetching (`WORKERS_PARSE_REMOTE_FETCH=false`) in air-gapped or untrusted environments.
+When `WORKERS_PARSE_REMOTE_FETCH=true`, the parse worker fetches user-supplied URLs over HTTPS with private-network (`WORKERS_PARSE_ALLOW_PRIVATE_NETWORKS=false`) and plain-HTTP (`WORKERS_PARSE_ALLOW_HTTP=false`) guards enabled by default. Production operators should pair these application-level checks with container/network-level outbound egress allow-listing. `WORKERS_PARSE_REMOTE_FETCH=false` stops URL inspection only, and `WORKERS_IPFS_FETCH_ENABLED=false` stops IPFS gateway requests only. Setting both switches to false disables URL inspection and IPFS gateway requests in the parse-worker process. Classification, enrichment and other network clients remain independently active; whole-node egress isolation requires network-level enforcement. The Compose files pass `WORKERS_IPFS_FETCH_ENABLED` from `.env` but not `WORKERS_PARSE_REMOTE_FETCH`; to change the latter under Compose, set it in the worker services' `environment`, for example in a `docker-compose.override.yml`.
 
 The worker entrypoint statically imports `@0xintuition/iid`,
 `@0xintuition/iid-registry`, and `@0xintuition/iid-ladder` at the exact versions
@@ -189,6 +191,145 @@ Core has no create-reservation path to prevent this accepted race.
 Malformed or absent projections are skipped. Classification completion preserves
 existing aliases for those inputs; a well-formed empty projection clears rung aliases.
 Drizzle 0005 must be applied through Core's regular migration runner first.
+
+### IPFS documents
+
+Atoms whose on-chain data is an `ipfs://<cid>` URI, such as the Portal-era
+schema.org atoms on mainnet, are read from a verified cache,
+[`kg.ipfs_documents`](./data-model.md#kgipfs_documents). The parse stage
+never makes a gateway request: it reads the cache by the atom's canonical
+CID, records `ipfs.status` (`resolved`, `pending`, `unavailable` or
+`rejected`) in the parse result, and queues a `pending` row for a CID it has
+not seen. A second loop in the parse-worker process, `kg-ipfs-resolve`,
+claims due rows, fetches each block from a gateway pool as
+`<base>/ipfs/<cid>?format=raw`, keeps it only when its sha2-256 matches the
+CID, and then requeues the atoms that wait on it, so their next parse
+promotes the document. The same loop gives a lazily created predicate the
+name of its atom (see [data-model.md](./data-model.md#kgpredicates-and-kgpredicate_stats)).
+The classification and enrichment workers read none of these settings.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `WORKERS_IPFS_FETCH_ENABLED` | `true` | `false` stops every IPFS gateway request. Cache reads, parsing, the requeue step and the predicate step keep running. Independent of `WORKERS_PARSE_REMOTE_FETCH` |
+| `WORKERS_IPFS_GATEWAYS` | `https://ipfs.filebase.io,https://gateway.pinata.cloud` | ordered public gateway base URLs, comma-separated, each `http(s)`; empty means no public pool. Both defaults describe themselves as for testing or light use |
+| `WORKERS_IPFS_GATEWAY_RPS` | `1` | requests per second for each public gateway, 0.1 to 50. Raise it above 1 only after a slice gate has passed ([runbook](./run-your-own-node.md#6-mainnet-legacy-ipfs-atoms)) |
+| `WORKERS_IPFS_GATEWAY_MAX_CONCURRENT` | `8` | in-flight requests per public gateway, 1 to 64 |
+| `WORKERS_PARSE_IPFS_GATEWAY_BASE_URL` | unset | optional dedicated gateway, tried before the public pool; `http(s)`; empty means none. Never put a key or any other credential in this URL |
+| `WORKERS_IPFS_DEDICATED_GATEWAY_RPS` | `20` | requests per second for the dedicated gateway, 0.1 to 200 |
+| `WORKERS_IPFS_DEDICATED_GATEWAY_MAX_CONCURRENT` | `32` | in-flight requests for the dedicated gateway, 1 to 128. At 650 to 880 ms per request, 20 requests per second need 13 to 18 in flight |
+| `WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN` | unset | **secret**. Sent as a request header to the dedicated gateway and to no other host; requires `WORKERS_PARSE_IPFS_GATEWAY_BASE_URL`. Printable ASCII, at most 4,096 characters; empty means unset |
+| `WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN_HEADER` | `x-pinata-gateway-token` | name of that header, a valid HTTP field name other than `accept` or `host`. Not a secret. For an `Authorization` header, the token includes its scheme, for example `Bearer <key>` |
+| `WORKERS_IPFS_MAX_DOCUMENT_BYTES` | `262144` | largest block accepted, 1,024 to 1,048,576. A document longer than `WORKERS_PARSE_INSPECT_BYTES` (default 262,144) may not be read as JSON, so raise both together |
+| `WORKERS_PARSE_IPFS_REQUEST_TIMEOUT_MS` | `15000` | per-request gateway timeout (was 8000), and the deadline of the cache read during parse |
+
+Settings are read once at process start. A changed value takes effect when
+the process restarts; under Compose, edit `.env` and recreate the container
+with `docker compose up -d workers-parse`. An invalid value (for example
+`WORKERS_IPFS_GATEWAYS=not-a-url`, a token with no dedicated gateway, or a bad
+header name) stops the worker at startup with an error that names the
+setting and never the token. The token is redacted from every serialized
+configuration, log, metric, report and stored row. `docker compose config`
+prints it with the rest of the rendered environment, so do not share that
+output.
+
+The dedicated gateway is used first while it has capacity, and the public
+pool takes the rest. A 429 cools a gateway down for its `Retry-After`
+(30 s to 1 hour); timeouts, network errors and other non-200 answers count
+toward opening its circuit.
+None of them counts against a CID: a document is marked `unavailable` only
+after 8 attempts in which every gateway answered about the CID itself (hash
+mismatch, oversized, not found, no raw support). The loop claims about 25
+seconds of the pool's configured rate at a time, from 50 rows (the default
+pool) to 1,000, and after each batch requeues up to four times that many
+waiting atoms.
+
+**Two switches, two kinds of request.** `WORKERS_PARSE_REMOTE_FETCH` governs
+URL inspection only; IPFS atoms always parse through the cache whatever it
+says. `WORKERS_IPFS_FETCH_ENABLED` governs IPFS gateway requests only; it
+does not stop URL inspection. Setting both switches to false disables URL
+inspection and IPFS gateway requests in the parse-worker process.
+Classification, enrichment and other network clients remain independently
+active; whole-node egress isolation requires network-level enforcement.
+With fetching off, cached documents keep serving and pending atoms stay
+pending. `WORKERS_IPFS_GATEWAYS` set to empty with no dedicated gateway has
+the same effect as `WORKERS_IPFS_FETCH_ENABLED=false`.
+
+Metrics: `atom_workers_ipfs_fetch_total{gateway,outcome}`,
+`atom_workers_ipfs_cache_total{result}`,
+`atom_workers_ipfs_documents_total{outcome}`,
+`atom_workers_ipfs_requeued_nodes_total`,
+`atom_workers_predicate_labels_refined_total{result}` and the gauge
+`atom_workers_ipfs_pending_documents{kind}`. Gateway labels are hosts only.
+Each gateway's circuit appears in the `atom_workers_breaker_*` gauges as
+`kg-ipfs-gateway:<kind>:<host>`. A rejected key shows as `gateway_error` and
+as status 401 or 403 under the dedicated host in a `kg-resolve-ipfs` report.
+
+Two operator commands go with it. Run them from `services/workers` with
+`bun run command <verb>`, like the maintenance commands above; they read the
+KG connection and every `WORKERS_*` setting, the token included, from the
+process environment and the root `.env`, and a value set on the command line
+wins. Both default to a dry run that writes nothing, and both print their report
+as one JSON line on stdout; `kg-resolve-ipfs` writes its logs to stderr.
+
+`kg-requeue-stale-parse` requeues parse, with classification and enrichment
+cascaded, for atoms parsed by an earlier parse revision:
+
+```sh
+bun run command kg-requeue-stale-parse --kinds=ipfs,url,json --limit=100
+bun run command kg-requeue-stale-parse --kinds=ipfs,url,json --limit=100 --after=0xLAST_SELECTED_ID --yes
+```
+
+- `--kinds=<list>` (default `ipfs,url,json`) selects completed atoms by parse
+  kind; a misspelled kind is refused. `--data-prefix=<text>` keeps atoms whose
+  data starts with the text. `--limit` is 1 to 1000 (default 100); `--after`
+  is the exclusive node-id cursor.
+- When `ipfs` is in the kinds, the selection also holds every `failed` or
+  `skipped` atom from an earlier revision whose data is a valid IPFS
+  reference, whatever its attempts or error, so it is reset with zero
+  attempts.
+- The dry run prints `currentRevision`, the selected `ids` and `nextCursor`.
+  With `--yes`, a node under a live processing lease is retried every
+  `WORKERS_RECONCILE_INTERVAL_MS` until the lease ends, never forced. The page
+  returns once every selected node is reset or no longer stale, and prints
+  `requeued`, `noLongerStale`, `leaseRetries` and `nextCursor`, the last
+  selected id (`null` for an empty page, which means the scan has ended).
+- On SIGINT or SIGTERM it stops, prints `resumeCursor` (the page's `--after`)
+  and exits 1; rerun the page from there. Any other error prints no report
+  and exits 1; rerun the page with the same `--after`. Handled nodes are not
+  selected again.
+- A **scan** is the pages that share one `--kinds` and `--data-prefix`. Start
+  every scan with no `--after`, and never reuse a cursor from another scan.
+
+`kg-resolve-ipfs` reports on the cache and, with `--yes`, resolves due
+documents in the foreground through the same pool the loop uses:
+
+```sh
+bun run command kg-resolve-ipfs
+bun run command kg-resolve-ipfs --yes --limit=1000
+bun run command kg-resolve-ipfs --retry-deferred --yes
+bun run command kg-resolve-ipfs --slice-after=0xCURSOR --slice-through=0xLAST_ID --slice-population=4987 --yes
+```
+
+- `--limit` is 1 to 20000 (default 100). `--expect-due=<n>` (with `--yes`)
+  exits 1 without fetching when fewer than `n` rows are due, and exits 1
+  after the run when fewer than `n` were attempted.
+- `--retry-unavailable --yes` sets every `unavailable` row back to `pending`
+  with zero attempts. `--retry-deferred --yes` makes every deferred pending
+  row due now. Neither fetches.
+- `--slice-after`, `--slice-through` and `--slice-population` are given
+  together and run the slice gate of the [mainnet runbook](./run-your-own-node.md#6-mainnet-legacy-ipfs-atoms).
+  They cannot be combined with `--limit`, `--expect-due` or a retry flag.
+- The report always has the same fields: row counts by status, `dueAtStart`,
+  `wouldAttempt`, `attempted` and its results, per-host `gateways` (requests,
+  statuses, timeouts, p50 and p95 latency, hash mismatches), `observedRps`,
+  `estimatedRemainingCids` (every unresolved `ipfs://` CID on the node,
+  requeued or not), `projectedHoursRemaining`, `stopReason` and `slice`.
+- It never waits for a cooldown. It exits 0 when it stops at `limit` or with
+  nothing due, and 1 when no gateway is usable (`no_usable_gateway`), on
+  SIGINT or SIGTERM (`shutdown`), or when a slice is refused or incomplete.
+  Every exit releases the rows it holds.
+- With fetching disabled or an empty pool, `--yes` attempts nothing and the
+  report says `fetchEnabled: false`.
 
 ## Atom services (`services/atom-services`)
 
