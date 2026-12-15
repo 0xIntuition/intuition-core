@@ -120,6 +120,8 @@ export function createApp(config: ApiConfig) {
 	const connection = createKgConnection({ connectionString: config.databaseKgUrl });
 	const db: KgDb = connection.db;
 	let schemaMetadataPromise: Promise<KgSchemaMetadata> | null = null;
+	// Every atom view honours the operator's image gateway (FR-28, API_IPFS_GATEWAY_BASE_URL).
+	const atomViewOptions = { ipfsGatewayBaseUrl: config.ipfsGatewayBaseUrl } as const;
 	const app = new Hono<AppEnv>();
 
 	app.use(
@@ -313,7 +315,9 @@ export function createApp(config: ApiConfig) {
 			.offset(offset);
 
 		return c.json({
-			data: rows.map((row) => exposeAtomListView(row, config.atomSemanticReadsEnabled)),
+			data: rows.map((row) =>
+				exposeAtomListView(row, config.atomSemanticReadsEnabled, atomViewOptions)
+			),
 			pagination: { limit, offset, count: rows.length },
 		});
 	});
@@ -327,7 +331,9 @@ export function createApp(config: ApiConfig) {
 		const rows = await listPublicNodesByIid(db, iid, { limit, offset });
 
 		return c.json({
-			data: rows.map((row) => exposeAtomListView(row, config.atomSemanticReadsEnabled)),
+			data: rows.map((row) =>
+				exposeAtomListView(row, config.atomSemanticReadsEnabled, atomViewOptions)
+			),
 			pagination: { limit, offset, count: rows.length },
 		});
 	});
@@ -360,7 +366,7 @@ export function createApp(config: ApiConfig) {
 
 		return c.json({
 			data: {
-				...exposeAtomDetailView(detailSource, config.atomSemanticReadsEnabled),
+				...exposeAtomDetailView(detailSource, config.atomSemanticReadsEnabled, atomViewOptions),
 				stats: stats
 					? {
 							inDegree: Number(stats.inDegree),
@@ -485,12 +491,14 @@ export function createApp(config: ApiConfig) {
 	) => ({
 		...row,
 		subject: row.subject
-			? exposeExpandedAtomTerm(row.subject, config.atomSemanticReadsEnabled)
+			? exposeExpandedAtomTerm(row.subject, config.atomSemanticReadsEnabled, atomViewOptions)
 			: null,
 		predicate: row.predicate
-			? exposeExpandedAtomTerm(row.predicate, config.atomSemanticReadsEnabled)
+			? exposeExpandedAtomTerm(row.predicate, config.atomSemanticReadsEnabled, atomViewOptions)
 			: null,
-		object: row.object ? exposeExpandedAtomTerm(row.object, config.atomSemanticReadsEnabled) : null,
+		object: row.object
+			? exposeExpandedAtomTerm(row.object, config.atomSemanticReadsEnabled, atomViewOptions)
+			: null,
 	});
 
 	// All triples touching an atom, in any position — served by the hexastore.
