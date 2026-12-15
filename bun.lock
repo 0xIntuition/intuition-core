@@ -5,22 +5,22 @@
     "": {
       "name": "intuition-core",
       "dependencies": {
-        "@0xintuition/atom-classification": "0.1.0",
-        "@0xintuition/atom-enrichment": "0.1.0",
-        "@0xintuition/atom-parser": "0.1.0",
-        "@0xintuition/atom-runtime": "0.1.0",
-        "@0xintuition/classifications": "0.1.0",
-        "@0xintuition/curves": "0.1.0",
-        "@0xintuition/deployments": "0.1.0",
-        "@0xintuition/ids": "0.1.0",
-        "@0xintuition/iid": "0.1.0",
-        "@0xintuition/iid-ladder": "0.1.0",
-        "@0xintuition/iid-registry": "0.1.0",
+        "@0xintuition/atom-classification": "0.1.2-alpha.0",
+        "@0xintuition/atom-enrichment": "0.1.1",
+        "@0xintuition/atom-parser": "0.1.2-alpha.0",
+        "@0xintuition/atom-runtime": "0.1.2-alpha.0",
+        "@0xintuition/classifications": "0.1.1",
+        "@0xintuition/curves": "0.1.1",
+        "@0xintuition/deployments": "0.1.1",
+        "@0xintuition/ids": "0.1.1",
+        "@0xintuition/iid": "0.1.1",
+        "@0xintuition/iid-ladder": "0.1.1",
+        "@0xintuition/iid-registry": "0.1.1",
         "@0xintuition/iid-spec": "0.1.0",
-        "@0xintuition/pipeline-runtime": "0.1.0",
-        "@0xintuition/predicates": "0.1.0",
-        "@0xintuition/protocol": "4.0.0",
-        "@0xintuition/schema-org": "0.1.0",
+        "@0xintuition/pipeline-runtime": "0.1.1",
+        "@0xintuition/predicates": "0.1.1",
+        "@0xintuition/protocol": "4.1.0",
+        "@0xintuition/schema-org": "0.1.1",
       },
       "devDependencies": {
         "@0xintuition/contracts": "workspace:*",
@@ -64,7 +64,7 @@
       "name": "@0xintuition/atom-rules-engine",
       "version": "0.0.0",
       "dependencies": {
-        "@0xintuition/atom-enrichment": "0.1.0",
+        "@0xintuition/atom-enrichment": "0.1.1",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -76,7 +76,7 @@
       "name": "@0xintuition/contracts",
       "dependencies": {
         "@0xintuition/contracts-v2": "1.1.0-alpha.1",
-        "@0xintuition/deployments": "0.1.0",
+        "@0xintuition/deployments": "0.1.1",
         "viem": "^2.23.2",
       },
       "devDependencies": {
@@ -88,8 +88,8 @@
     "packages/database-kg": {
       "name": "@0xintuition/database-kg",
       "dependencies": {
-        "@0xintuition/ids": "0.1.0",
-        "@0xintuition/predicates": "0.1.0",
+        "@0xintuition/ids": "0.1.1",
+        "@0xintuition/predicates": "0.1.1",
         "drizzle-orm": "0.45.1",
         "postgres": "^3.4.7",
         "viem": "^2.23.2",
@@ -119,7 +119,7 @@
       "name": "@0xintuition/types",
       "version": "0.0.0",
       "dependencies": {
-        "@0xintuition/atom-enrichment": "0.1.0",
+        "@0xintuition/atom-enrichment": "0.1.1",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -144,9 +144,9 @@
       "name": "@0xintuition/atom-services",
       "version": "0.0.0",
       "dependencies": {
-        "@0xintuition/atom-classification": "0.1.0",
-        "@0xintuition/atom-enrichment": "0.1.0",
-        "@0xintuition/atom-runtime": "0.1.0",
+        "@0xintuition/atom-classification": "0.1.2-alpha.0",
+        "@0xintuition/atom-enrichment": "0.1.1",
+        "@0xintuition/atom-runtime": "0.1.2-alpha.0",
         "hono": "^4.11.6",
         "zod": "catalog:",
       },
@@ -161,15 +161,15 @@
       "name": "@0xintuition/workers",
       "version": "0.0.0",
       "dependencies": {
-        "@0xintuition/atom-classification": "0.1.0",
-        "@0xintuition/atom-enrichment": "0.1.0",
-        "@0xintuition/atom-parser": "0.1.0",
+        "@0xintuition/atom-classification": "0.1.2-alpha.0",
+        "@0xintuition/atom-enrichment": "0.1.1",
+        "@0xintuition/atom-parser": "0.1.2-alpha.0",
         "@0xintuition/atom-services": "workspace:*",
         "@0xintuition/database-kg": "workspace:*",
-        "@0xintuition/iid": "0.1.0",
-        "@0xintuition/iid-ladder": "0.1.0",
-        "@0xintuition/iid-registry": "0.1.0",
-        "@0xintuition/schema-org": "0.1.0",
+        "@0xintuition/iid": "0.1.1",
+        "@0xintuition/iid-ladder": "0.1.1",
+        "@0xintuition/iid-registry": "0.1.1",
+        "@0xintuition/schema-org": "0.1.1",
         "drizzle-orm": "0.45.1",
         "zod": "catalog:",
       },
@@ -191,53 +191,53 @@
   "packages": {
     "@0xintuition/api": ["@0xintuition/api@workspace:services/api"],
 
-    "@0xintuition/atom-classification": ["@0xintuition/atom-classification@0.1.0", "", { "dependencies": { "@0xintuition/atom-enrichment": "^0.1.0", "@0xintuition/atom-parser": "^0.1.0", "@0xintuition/classifications": "^0.1.0", "@0xintuition/iid": "^0.1.0", "@0xintuition/iid-ladder": "^0.1.0", "@0xintuition/iid-registry": "^0.1.0", "@0xintuition/pipeline-runtime": "^0.1.0", "@0xintuition/predicates": "^0.1.0", "@0xintuition/primitives": "^0.1.0", "@0xintuition/schema-org": "^0.1.0", "zod": "4.1.12" } }, "sha512-7WCDQDkqF1slCeEczDXpbnf4xXFFjfjAvo2abPe9sro16ZVdQ0hCYWwu2qkOoIhvCPCeA9JE9JmI6kxqMhGkyg=="],
+    "@0xintuition/atom-classification": ["@0xintuition/atom-classification@0.1.2-alpha.0", "", { "dependencies": { "@0xintuition/atom-enrichment": "^0.1.1", "@0xintuition/atom-parser": "0.1.2-alpha.0", "@0xintuition/classifications": "^0.1.1", "@0xintuition/iid": "^0.1.1", "@0xintuition/iid-ladder": "^0.1.1", "@0xintuition/iid-registry": "^0.1.1", "@0xintuition/pipeline-runtime": "^0.1.1", "@0xintuition/predicates": "^0.1.1", "@0xintuition/primitives": "^0.1.1", "@0xintuition/schema-org": "^0.1.1", "zod": "4.1.12" } }, "sha512-JTT7hnJXwfEDhKYYihMXJ+A813PKEVg4UKOHnj+VH8NttdUxz2aJN/7IzlFzI2qPH/5RnA08JhkjD8q32LZDPA=="],
 
-    "@0xintuition/atom-enrichment": ["@0xintuition/atom-enrichment@0.1.0", "", { "dependencies": { "@0xintuition/classifications": "^0.1.0", "@0xintuition/iid": "^0.1.0", "@0xintuition/iid-ladder": "^0.1.0", "@0xintuition/iid-registry": "^0.1.0", "@0xintuition/pipeline-runtime": "^0.1.0", "@0xintuition/protocol": "^4.0.0", "@0xintuition/schema-org": "^0.1.0", "zod": "4.1.12" } }, "sha512-12KC4UKw9E2ScV74eyi5rNISFKweoZBFUWjWklkKf+HmmHoZqnt4S469vGvHVAX2Fb36s3NuML71eIi7tv4uMg=="],
+    "@0xintuition/atom-enrichment": ["@0xintuition/atom-enrichment@0.1.1", "", { "dependencies": { "@0xintuition/classifications": "^0.1.1", "@0xintuition/iid": "^0.1.1", "@0xintuition/iid-ladder": "^0.1.1", "@0xintuition/iid-registry": "^0.1.1", "@0xintuition/pipeline-runtime": "^0.1.1", "@0xintuition/protocol": "^4.1.0", "@0xintuition/schema-org": "^0.1.1", "zod": "4.1.12" } }, "sha512-96qd3ina4b26EOA+sDpBO930hpB2qgIwKP0x1/Tx4i3uhgQZhME3ne1u0TDrczSS9Dkn54E3rVwv9XeJ0mZL4g=="],
 
-    "@0xintuition/atom-parser": ["@0xintuition/atom-parser@0.1.0", "", { "dependencies": { "@0xintuition/iid": "^0.1.0", "multiformats": "^13.3.2", "viem": "^2.23.2" } }, "sha512-1eyJFReKbhs9hT5tSZv+By/EBw7JwUeDmX5XB38GQUjd5UJy5MYDt9NLI9H1Up6JA97Y2PD3ZcSTMIVhy8dPnQ=="],
+    "@0xintuition/atom-parser": ["@0xintuition/atom-parser@0.1.2-alpha.0", "", { "dependencies": { "@0xintuition/iid": "^0.1.1", "multiformats": "^13.3.2", "viem": "^2.23.2" } }, "sha512-O8+94YNiutUJzpe5QAzB0FZ8NuyQm9u4zQY9KN3GKkh30DPy7WnHpYTq4B4MwE1vLkfjU3guHvH0vxK02L8/3Q=="],
 
     "@0xintuition/atom-rules-engine": ["@0xintuition/atom-rules-engine@workspace:packages/atom-rules-engine"],
 
-    "@0xintuition/atom-runtime": ["@0xintuition/atom-runtime@0.1.0", "", { "dependencies": { "@0xintuition/atom-classification": "^0.1.0", "@0xintuition/atom-enrichment": "^0.1.0", "@0xintuition/atom-parser": "^0.1.0", "@0xintuition/iid-registry": "^0.1.0", "@0xintuition/pipeline-runtime": "^0.1.0", "zod": "4.1.12" } }, "sha512-WV7/hQ2sBLdVi/IKSRHRkj7dnvig+JJ6kPUO0uRY2eKgY7yMIjZoBlud01cpdkTZuz5+oMieu36s5g6PSLD74w=="],
+    "@0xintuition/atom-runtime": ["@0xintuition/atom-runtime@0.1.2-alpha.0", "", { "dependencies": { "@0xintuition/atom-classification": "0.1.2-alpha.0", "@0xintuition/atom-enrichment": "^0.1.1", "@0xintuition/atom-parser": "0.1.2-alpha.0", "@0xintuition/iid-registry": "^0.1.1", "@0xintuition/pipeline-runtime": "^0.1.1", "zod": "4.1.12" } }, "sha512-Io92Vw+emEOYUfJTmpjdzaK/eceglrmCVMEo7TNEz7ME8+CLfwtoVaK/i2+o46htRIpCUgQc6bT9yD+6eUOi1A=="],
 
     "@0xintuition/atom-services": ["@0xintuition/atom-services@workspace:services/atom-services"],
 
-    "@0xintuition/classifications": ["@0xintuition/classifications@0.1.0", "", { "dependencies": { "@0xintuition/iid": "^0.1.0" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-fMlDkJpcIikWSQJDnyKBqm2kEOaXIGPBJDbElQAtjdTa3UtoLCp9Vh/9/OndB3uu2c9OcFMPjrub6g5DrlNUqw=="],
+    "@0xintuition/classifications": ["@0xintuition/classifications@0.1.1", "", { "dependencies": { "@0xintuition/iid": "^0.1.1" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-2EBERdYTIXcl//A19OSbj06WkQBWe+DD6n6JNAdMp48dKV5vRs/1BijBZmEon0SoZijeBLgDYw5IWoKvZeXifQ=="],
 
     "@0xintuition/contracts": ["@0xintuition/contracts@workspace:packages/contracts"],
 
     "@0xintuition/contracts-v2": ["@0xintuition/contracts-v2@1.1.0-alpha.1", "", { "dependencies": { "@account-abstraction/contracts": "0.8.0", "@openzeppelin-v4/contracts": "npm:@openzeppelin/contracts@4.9.6", "@openzeppelin-v4/contracts-upgradeable": "npm:@openzeppelin/contracts-upgradeable@4.9.6", "@openzeppelin/contracts": "5.4.0", "@openzeppelin/contracts-upgradeable": "5.4.0", "@prb/math": "4.1.0", "solady": "0.1.26" } }, "sha512-SyeZAbsc/IuFgxt5wx0XywrqnVspssFwhf+PHkbUD8KAjZfI3fnEXvI+K07sprOXTYm87jDslV02j3x6NSSaDg=="],
 
-    "@0xintuition/curves": ["@0xintuition/curves@0.1.0", "", {}, "sha512-xfpPBtLgXs+iKkTUPQn6sG6xfqNGLiz5ljWAv6pBizQ+AtlDVF0VIPmzudPPgtKyjCnjrTDryEdX5CmxbXxA9g=="],
+    "@0xintuition/curves": ["@0xintuition/curves@0.1.1", "", {}, "sha512-JT/rnD2hjiugH34Ik8xnimP3S2hkEKrr3LuCUmjZSUitymsJ3788Kw9At/E0q0kTKiVskRPbTiuv+mV0+wkQxQ=="],
 
     "@0xintuition/database-kg": ["@0xintuition/database-kg@workspace:packages/database-kg"],
 
     "@0xintuition/database-timescale": ["@0xintuition/database-timescale@workspace:packages/database-timescale"],
 
-    "@0xintuition/deployments": ["@0xintuition/deployments@0.1.0", "", { "peerDependencies": { "viem": "^2.0.0" } }, "sha512-NC8Ch/JxmloqEQkFURo157/1+5w8q8IyWos7ckonUin3Hug48oqDKIFGiK75Mh4V5+O5oi6lD/F263Mpn/heKQ=="],
+    "@0xintuition/deployments": ["@0xintuition/deployments@0.1.1", "", { "peerDependencies": { "viem": "^2.0.0" } }, "sha512-07qz3lmBQdZAOM3sRe+tPWZLtYQukp0h/eKknWrZU4TiBRzp8Bw1q7emDjvkZkSh5CSJNV6QQhhs7zjP1GBxiw=="],
 
     "@0xintuition/explorer": ["@0xintuition/explorer@workspace:apps/explorer"],
 
-    "@0xintuition/ids": ["@0xintuition/ids@0.1.0", "", { "peerDependencies": { "viem": "^2.0.0" } }, "sha512-e9cercwZcy5U+7g2/62NuEu6aowDjBVNrljvntDtNA0sygpcKwtvtFt6rhWGvIdJKxQLuKHCjCQmXAMOCAjo9g=="],
+    "@0xintuition/ids": ["@0xintuition/ids@0.1.1", "", { "peerDependencies": { "viem": "^2.0.0" } }, "sha512-b5gE58azPQbJzdrZKL69Z4axseoUamIBRGvC0AoTM3vtIhUprh4gXi4AXYSU3ItdD91ByhfcHar8ehtG8xa/yQ=="],
 
-    "@0xintuition/iid": ["@0xintuition/iid@0.1.0", "", { "peerDependencies": { "viem": "^2.0.0" } }, "sha512-bQ+uiKtdXyTS8wzcYz9ltTiZG9FIHb3iHO26eXWekuzoKhMNNSp+LOVCABAebfFX0XsDdxOUCk15j4OtCdmkqQ=="],
+    "@0xintuition/iid": ["@0xintuition/iid@0.1.1", "", { "peerDependencies": { "viem": "^2.0.0" } }, "sha512-2ANpGBdEmSCsMJnXdc5jW31yHvGhiPhRs7pIyMPh4XBeYrBIBJzniQZKJHgfZtLURrEtVEmopLv6d/iJDTEcfg=="],
 
-    "@0xintuition/iid-ladder": ["@0xintuition/iid-ladder@0.1.0", "", { "dependencies": { "@0xintuition/iid": "^0.1.0" } }, "sha512-mPyKLTaqP5Q94Gvkqh4NNticIV/oT1/wAiloGhKEjAxYMafyW0cRGmd7czHeaU6j/fLiz65fS/IFHAeazhiIYg=="],
+    "@0xintuition/iid-ladder": ["@0xintuition/iid-ladder@0.1.1", "", { "dependencies": { "@0xintuition/iid": "^0.1.1" } }, "sha512-eNOGvbOdsU0LXSbaSjiCq7h1AlnD41CqneIGePQNQdKC96JAJgf3GJMI+J2NDNXEKP+P3OSCKC3ZAuQo9wlXjg=="],
 
-    "@0xintuition/iid-registry": ["@0xintuition/iid-registry@0.1.0", "", { "dependencies": { "@0xintuition/classifications": "^0.1.0", "@0xintuition/iid": "^0.1.0" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-1P+m12pm304UssXYJWW+pb68EbkgcB8hmInFTRVp7KO7ArW2bS4hG7itPMUYU6MdKi1dbqpwhSwsrrajQHhtng=="],
+    "@0xintuition/iid-registry": ["@0xintuition/iid-registry@0.1.1", "", { "dependencies": { "@0xintuition/classifications": "^0.1.1", "@0xintuition/iid": "^0.1.1" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-IH6t3MRSAE/4etibtITRPWc/1xL5kMCUP9jwGAOZ9mSTuJ0wTjjTlqBiPTNoNMkD++x3c5KrZr2/ONxe28vydg=="],
 
     "@0xintuition/iid-spec": ["@0xintuition/iid-spec@0.1.0", "", {}, "sha512-alNFBdjDA9muG6heXkqCaXSy7LSofPruyZPzauShncW8HXasfaymzzVJ6lxRtIUjau0i8QKZ93mJXLnywy6t6A=="],
 
-    "@0xintuition/pipeline-runtime": ["@0xintuition/pipeline-runtime@0.1.0", "", {}, "sha512-3Kwwc1sL/XbQV0NdjT7CoCwFZWEChI8vz7d293pxqXTTFEcEah4dfdH/t8zbHAujOD0+69PXUGuilkpNg3kmLg=="],
+    "@0xintuition/pipeline-runtime": ["@0xintuition/pipeline-runtime@0.1.1", "", {}, "sha512-76xAm9ToneiI96y+USy8szz3rE8ShS0j5BMhj9+XJmL2wpz22MW3Sv/ndKTB2K+qa+3ihTJZhOdk7Vq+Dqsx+A=="],
 
-    "@0xintuition/predicates": ["@0xintuition/predicates@0.1.0", "", { "dependencies": { "@0xintuition/ids": "^0.1.0" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-MwL5qaHc5T0APiSJ4mp+gnvHEtG5wtiT2dW6XkPZ15zziRFH6otxotAHGeyHM57wMsCVLm0+V6PisS4Ifz8JBg=="],
+    "@0xintuition/predicates": ["@0xintuition/predicates@0.1.1", "", { "dependencies": { "@0xintuition/ids": "^0.1.1" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-CyCP7/ArOaSeyVIIwrH5oIX/Zmz1dx7FBD3bJjrGEIYVwX5vDRTBtc7jRILs718C4RKvYSG3NV4XEVHdnrFdyg=="],
 
-    "@0xintuition/primitives": ["@0xintuition/primitives@0.1.0", "", { "dependencies": { "@0xintuition/classifications": "^0.1.0", "@0xintuition/ids": "^0.1.0", "@0xintuition/iid": "^0.1.0", "@0xintuition/iid-registry": "^0.1.0", "@0xintuition/predicates": "^0.1.0" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-nBOoT2v/uLO+p7aKgExgr6i/MUZy9TV14iVsE0YbhP3hvez/gChwD36mgowtY2ya9Q6UmlzAYKXKfUHlkoThow=="],
+    "@0xintuition/primitives": ["@0xintuition/primitives@0.1.1", "", { "dependencies": { "@0xintuition/classifications": "^0.1.1", "@0xintuition/ids": "^0.1.1", "@0xintuition/iid": "^0.1.1", "@0xintuition/iid-registry": "^0.1.1", "@0xintuition/predicates": "^0.1.1" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-U1yRM+mVyOHHnlPD5HhDQ8zLQ6ipn49hVWJWT0TS7M2ALor55PHebK5Wm0XLXq4HinxD3LS3DaYlhr5BfhOJ8A=="],
 
-    "@0xintuition/protocol": ["@0xintuition/protocol@4.0.0", "", { "dependencies": { "@0xintuition/deployments": "^0.1.0" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-GW+Kb4W5ECDvve4EXl2C/ZzRwIBJZqS2Df+bCtomGWn7BJFdC6WagJQhdo6HIP+ZV/vDflkPhsjx+oBEHfsPSw=="],
+    "@0xintuition/protocol": ["@0xintuition/protocol@4.1.0", "", { "dependencies": { "@0xintuition/deployments": "^0.1.1" }, "peerDependencies": { "viem": "^2.0.0" } }, "sha512-vS8LaLZmW0ZJrm7TGWgzbdLu6ffu+RhWRSejyvMyr5G0R+pZNvWVI720VFUGhThcosVxEcFumL3QsYSA2IT4/Q=="],
 
-    "@0xintuition/schema-org": ["@0xintuition/schema-org@0.1.0", "", {}, "sha512-Z5tr18lDM31WUPvKMHAOsLRmNDLZTAwqx0EZYLhl9sLnOaIstKz5Mxce5310vRNfiJBsOmkM5kqE1F7kVsgfzQ=="],
+    "@0xintuition/schema-org": ["@0xintuition/schema-org@0.1.1", "", {}, "sha512-dx3Y/d2afRmbcyKynG2/7vpPnAQLqQ9o0BxMMTm9gAq2ER+ai2l1mYmuZMdMszSF+4fhiEvnqau+otIThBlMSA=="],
 
     "@0xintuition/tsconfig": ["@0xintuition/tsconfig@workspace:tooling/typescript"],
 
