@@ -2532,8 +2532,12 @@ block is hash-checked when collected. At least 150 entries:
 
 **Parity mapping.** A legacy value is compared after trimming and after
 mapping `""`, `"null"` and `"undefined"` to absent, because the legacy
-indexer stores a missing field as `""` and does not trim. A Core value is
-the normalized document's field, or absent.
+indexer stores a missing field as `""` and does not trim. A legacy `image`
+that rule 5 removes is also mapped to absent, because Core drops it on
+purpose: on 2026-12-14, 255 of 145,791 legacy-resolved `Thing` images were
+relative paths or other values rule 5 rejects, and the collected corpus
+drew some of them. A Core value is the normalized document's field, or
+absent.
 
 **Suites.** Unit tests are colocated in `services/workers/src/core`,
 `src/kg` and `packages/database-kg/src/actions`. The two conformance files

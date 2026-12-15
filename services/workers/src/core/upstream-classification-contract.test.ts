@@ -24,6 +24,7 @@ import {
 } from '@0xintuition/atom-services/runtime';
 import { getScheme } from '@0xintuition/iid';
 import { deriveClassificationResultFromRuntime } from './classification';
+import { loadLegacyCorpus } from './testing/legacy-corpus';
 
 // --- recording transport: every DNS lookup, HTTP(S) request and fetch is
 // recorded and fails. Restored after this file so other files are unaffected.
@@ -321,7 +322,9 @@ describe('AC-6: refineSchemaTypeFromUrl', () => {
 		for (const path of new Bun.Glob('**/*.json').scanSync({ cwd: root })) {
 			collect(await Bun.file(join(root, path)).json());
 		}
-		expect(urls.size).toBeGreaterThan(20);
+		// The mainnet corpus keeps its documents inside verified blocks.
+		for (const entry of loadLegacyCorpus()) collect(entry.document);
+		expect(urls.size).toBeGreaterThan(150);
 		for (const url of urls) {
 			const type = refineSchemaTypeFromUrl(url);
 			expect(type === undefined || REFINED.has(type)).toBe(true);

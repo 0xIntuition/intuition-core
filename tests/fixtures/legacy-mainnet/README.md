@@ -9,6 +9,14 @@ test fetches anything from a network.
 ```text
 legacy-mainnet/
   README.md
+  corpus/                     collected mainnet atoms (FR-19, AC-24)
+    corpus.json               entries with their blocks and legacy indexer values
+    deviations.json           every parity mismatch, with its reason
+  manifest/                   reference manifest of legacy-resolved atoms (FR-33)
+    resolved-atom-ids.txt.gz  one lowercase 0x atom id per line, sorted, unique
+    manifest.json             collectedAt, chainId, snapshotBlock, source,
+                              definition, count and the sha256 of the id list
+  handoff/                    target and provider-handoff cases (AC-26)
   synthetic/                  hand-built cases, one concern per file
     references.json           atom data and the expected IPFS reference check
     blocks/                   IPFS blocks with their CIDs
@@ -24,9 +32,9 @@ legacy-mainnet/
       not-schema-org.json     documents the normalizer must return unchanged
 ```
 
-The mainnet corpus (collected entries with their legacy indexer values) and
-the reference manifest are added later under this directory, beside
-`synthetic/`.
+The corpus and the manifest were collected from the public legacy indexer
+GraphQL of chain 1155 and from public IPFS gateways. Every block was checked
+against its CID when it was collected, and the tests check it again.
 
 ## File formats
 
@@ -58,6 +66,36 @@ CID.
 JSON text so key order counts. In `not-schema-org.json` there is no
 `expected`: the output must be the input itself.
 
+**Corpus** (`corpus/corpus.json`): `collectedAt`, `chainId`, `snapshotBlock`,
+`source` and `entries`. Each entry has:
+
+| Field | Meaning |
+| --- | --- |
+| `stratum` | The row of the test plan's corpus table it fills |
+| `atomId` | The atom id, lowercase |
+| `data` | The atom's on-chain data, as text |
+| `blockNumber` | The block the atom was created in |
+| `legacyStatus` | The legacy indexer's resolving status |
+| `legacy` | The legacy indexer's `type`, and its `name`, `description`, `url` and `image` when it has a value |
+| `collectedAt` | When the entry was collected |
+| `cid`, `codec` | The canonical CID and codec, for an accepted `ipfs://` reference |
+| `blockBase64` | The raw block, standard base64, for an `ipfs://` atom whose block was fetched |
+
+The synthetic strata of the corpus table live in `synthetic/` and `handoff/`.
+`services/workers/src/core/legacy-corpus.test.ts` checks every stratum's
+minimum.
+
+**Deviations** (`corpus/deviations.json`): a list of
+`{ atomId, field, legacy, core, reason }`, one row per field where the
+normalized document differs from the legacy value under the parity mapping.
+A value longer than 256 characters is recorded as its sha2-256 and length.
+The parity suite compares the list exactly: a mismatch that is not listed
+fails, and so does a listed row that no longer differs.
+
+**Manifest** (`manifest/`): see FR-33. The runbook's manifest query loads
+`resolved-atom-ids.txt.gz` with `psql`. Rebuild the list with `gzip -9 -n`
+so the same ids give the same bytes.
+
 ## Adding a case
 
 Add an entry to the matching file rather than a new format. Compute a CID
@@ -74,6 +112,14 @@ fixture.
 - `services/workers/src/core/parse.test.ts` and
   `services/workers/src/core/upstream-parser-contract.test.ts` (the raw and
   dag-pb blocks)
+- `services/workers/src/core/legacy-corpus.test.ts` (corpus integrity and
+  strata), and the corpus-wide cases in `legacy-document.test.ts` (AC-23),
+  `structured-targets.test.ts` (AC-26) and
+  `upstream-classification-contract.test.ts` (AC-6)
+- `tests/conformance/legacy-schema-org-parity.test.ts` (AC-24)
+- `tests/conformance/legacy-manifest.test.ts` and
+  `packages/database-kg/src/actions/legacy-manifest-query.postgres.test.ts`
+  (AC-38)
 
 The `services/workers` Turborepo `test` task does not list the root `tests/`
 directory as an input, so a fixture-only change can be replayed from cache.

@@ -102,7 +102,11 @@ export function normalizeLegacyDocument(document: unknown): unknown {
 	return Object.fromEntries(entries);
 }
 
-function isAcceptedImage(value: string): boolean {
+/**
+ * Rule 5: an `image` the normalizer keeps. The value is already trimmed by
+ * rule 3. Exported so the parity suite maps a legacy image the same way.
+ */
+export function isAcceptedImage(value: string): boolean {
 	if (value.startsWith('ipfs://')) {
 		return true;
 	}

@@ -8,6 +8,7 @@ import {
 	resolveFallbackUrl,
 	resolveStructuredDocumentTarget,
 } from './structured-targets';
+import { loadLegacyCorpus } from './testing/legacy-corpus';
 
 const HANDOFF = join(import.meta.dir, '../../../../tests/fixtures/legacy-mainnet/handoff');
 
@@ -69,6 +70,31 @@ describe('AC-26: resolveStructuredDocumentTarget (FR-21)', () => {
 				.map((value) => value.trim());
 			expect([normalized.url, ...sameAs]).toContain(target);
 		}
+	});
+
+	test('across the mainnet corpus, every schema.org target is the normalized url or a sameAs entry', () => {
+		let checked = 0;
+		for (const entry of loadLegacyCorpus()) {
+			if (!entry.document || typeof entry.document !== 'object' || Array.isArray(entry.document)) {
+				continue;
+			}
+			const structured = documentOf(entry.document as Record<string, unknown>);
+			if (!isSchemaOrgStructuredDocument(structured)) continue;
+			checked += 1;
+			const target = resolveStructuredDocumentTarget(structured).url;
+			if (target === undefined) continue;
+			const normalized = normalizeLegacyDocument(structured.data) as Record<string, unknown>;
+			const sameAs = ([] as unknown[])
+				.concat(normalized.sameAs ?? [])
+				.filter((value): value is string => typeof value === 'string')
+				.map((value) => value.trim());
+			expect({ atomId: entry.atomId, target, candidates: [normalized.url, ...sameAs] }).toEqual({
+				atomId: entry.atomId,
+				target,
+				candidates: expect.arrayContaining([target]),
+			});
+		}
+		expect(checked).toBeGreaterThan(100);
 	});
 
 	test('a document without a schema.org context selects what main selects', () => {

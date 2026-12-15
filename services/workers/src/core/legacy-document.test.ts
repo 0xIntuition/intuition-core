@@ -7,6 +7,7 @@ import {
 	normalizeLegacyDocument,
 	SCHEMA_ORG_CONTEXT,
 } from './legacy-document';
+import { loadLegacyCorpus } from './testing/legacy-corpus';
 
 const SYNTHETIC = new URL('../../../../tests/fixtures/legacy-mainnet/synthetic/', import.meta.url);
 
@@ -24,7 +25,17 @@ function normalizerFixtures(): Array<[string, NormalizerFixture]> {
 		.map((name) => [name, readJson<NormalizerFixture>(`normalizer/${name}`)]);
 }
 
-/** Every document in the synthetic corpus: normalizer inputs and the documents of the fixture blocks. */
+/** The documents of the mainnet corpus: verified IPFS documents and inline JSON atoms. */
+function mainnetDocuments(): unknown[] {
+	return loadLegacyCorpus()
+		.map((entry) => entry.document)
+		.filter((document) => document !== undefined);
+}
+
+/**
+ * Every document in the fixtures: normalizer inputs, the documents of the
+ * synthetic blocks and the mainnet corpus documents.
+ */
 function corpusDocuments(): unknown[] {
 	const documents = normalizerFixtures().flatMap(([, fixture]) =>
 		fixture.cases.map((entry) => entry.input)
@@ -35,6 +46,7 @@ function corpusDocuments(): unknown[] {
 			documents.push(JSON.parse(Buffer.from(block.documentBase64, 'base64').toString('utf8')));
 		}
 	}
+	documents.push(...mainnetDocuments());
 	return documents;
 }
 
@@ -81,12 +93,20 @@ describe('normalizeLegacyDocument fixtures', () => {
 
 	test('normalize(normalize(d)) deep-equals normalize(d) for every corpus document', () => {
 		const documents = corpusDocuments();
-		expect(documents.length).toBeGreaterThan(20);
+		expect(documents.length).toBeGreaterThan(150);
 		for (const document of documents) {
 			const once = normalizeLegacyDocument(document);
 			const twice = normalizeLegacyDocument(once);
 			expect(twice).toEqual(once);
 			expect(JSON.stringify(twice)).toBe(JSON.stringify(once));
+		}
+	});
+
+	test('returns every mainnet corpus document without a schema.org context unchanged', () => {
+		const others = mainnetDocuments().filter((document) => !isSchemaOrgDocument(document));
+		expect(others.length).toBeGreaterThan(0);
+		for (const document of others) {
+			expect(normalizeLegacyDocument(document)).toBe(document);
 		}
 	});
 
