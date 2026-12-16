@@ -17,18 +17,15 @@ It indexes public testnet activity and exposes Explorer plus the query API.
 | Network | Intuition testnet |
 | Chain ID | `13579` |
 | RPC | `https://testnet.rpc.intuition.systems/http` |
-| MultiVault | `0xF76d6976DeBFbB012ebc53e925BC4AEFCaA7C6c6` |
-| First contract block | `9345311` |
+| MultiVault | `0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91` |
+| First contract block | `8092570` |
 | End block | Unset; continue following the chain |
 
-The address is the testnet deployment exported by the pinned
-`@0xintuition/deployments@0.1.0-alpha.1` package. The
-[documentation page](https://www.docs.intuition.systems/docs/quick-start/deployments)
-still lists the older `0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91` deployment,
-which reverts on `getAtomUriConfig`. The selected deployment supports that call
-and reports a maximum of five URIs, each up to 700 bytes. Its chain ID, bytecode,
-and creation block were verified through RPC on 2026-11-02. This environment
-does not hold a signing key or deploy contracts.
+The address is the canonical testnet MultiVault. It was upgraded in place to
+v1.1.0 at block 9,969,963 on 2026-12-15. It supports `getAtomUriConfig` and
+reports a maximum of five URIs, each up to 700 bytes. Its chain ID, bytecode,
+creation block and URI limits were verified through RPC on 2026-12-16. This
+environment does not hold a signing key or deploy contracts.
 
 Core currently indexes the seven MultiVault events listed in
 `crates/rindexer-ingestion/rindexer.yaml`. The other protocol contracts on
@@ -163,7 +160,8 @@ The API reported 174 atoms, 126 triples, and ten accounts; every atom completed
 parsing and classification.
 
 An address audit at 20:06 UTC compared every stored event with RPC logs emitted
-by the approved MultiVault above, from its deployment block 9,345,311 through
+by the MultiVault approved at the time,
+`0xF76d6976DeBFbB012ebc53e925BC4AEFCaA7C6c6`, from its deployment block 9,345,311 through
 the snapshot's last event block 9,375,155. All 1,609 records matched by transaction
 hash, log index, block hash, block number, event type, and canonical status.
 There were no mismatches, duplicate event keys, or missing events in that range.
