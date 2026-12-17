@@ -1,0 +1,6 @@
+{
+	"description": "A dag-pb UnixFS File root with one link to the raw fixture block. The hash verifies; extraction fails with unsupported_dag.",
+	"cid": "bafybeiex76fqqipcx2sfidpvn67fpfqxd33ey34t44idbgdrfhxgkvhtly",
+	"codec": "dag-pb",
+	"blockBase64": "EisKJAFVEiDlshsr07wiK1tBsb8pff516QkAWHenzJEtYNazgmHduxIAGIMBCgoIAhIAGIMBIIMB"
+}

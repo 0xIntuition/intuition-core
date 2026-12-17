@@ -1,6 +1,8 @@
+import { createLegacyVocabularyPlugin } from '@0xintuition/atom-classification';
 import type { EnrichmentIdentityCapability } from '@0xintuition/atom-enrichment';
 import {
 	createAtomServicesProcessingRuntime,
+	createClassificationPlugins,
 	type EnrichmentPresetName,
 } from '@0xintuition/atom-runtime';
 
@@ -18,8 +20,20 @@ export type ProcessingRuntimeOptions = {
 	env: Record<string, string | undefined>;
 };
 
+/**
+ * The classification plugin list both `services/workers` and
+ * `services/atom-services` run: the runtime's default list followed by the
+ * offline `legacy-vocabulary` plugin (schema.org terms, `caip10:` atoms).
+ */
+export function createCoreClassificationPlugins(env: Record<string, string | undefined>) {
+	return [...createClassificationPlugins(env), createLegacyVocabularyPlugin()];
+}
+
 export function createCoreProcessingRuntime(options: ProcessingRuntimeOptions) {
-	const runtime = createAtomServicesProcessingRuntime(options);
+	const runtime = createAtomServicesProcessingRuntime({
+		...options,
+		pluginOverrides: { classification: () => createCoreClassificationPlugins(options.env) },
+	});
 	return {
 		...runtime,
 		warnings: runtime.warnings.map((warning) =>

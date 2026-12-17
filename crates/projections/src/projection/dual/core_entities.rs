@@ -30,8 +30,9 @@
 //!
 //! ## kg.nodes fields
 //!
-//! `raw_type` defaults to `'string'` on insert — PR #492's parse worker refines
-//! it to the correct type (`'string'`, `'json'`, `'http_uri'`, `'ipfs_uri'`).
+//! `raw_type` defaults to `'string'` on insert. The parse worker sets it on
+//! every parse completion from the parse kind: `'ipfs_uri'`, `'http_uri'`,
+//! `'json'`, `'iid'`, or `'string'` for every other kind.
 //! `classification_type` defaults to `'Unknown'` — the classification worker
 //! overwrites it with the correct entity type (`'Person'`, `'Stack'`, etc.).
 //! `data_resolved` and `search_text` default to `'{}'`/`''` and are populated
@@ -360,7 +361,8 @@ async fn upsert_kg_account(
 /// Insert an atom node into `kg.nodes`.
 ///
 /// Field notes:
-/// - `raw_type`: defaults to `'string'`; PR #492's parse worker refines it.
+/// - `raw_type`: defaults to `'string'`; the parse worker sets it from the
+///   parse kind on every parse completion.
 /// - `classification_type`: defaults to `'Unknown'`; classification worker
 ///   overwrites it with the actual entity type.
 /// - `data_resolved`: defaults to `'{}'`; enrichment worker populates it.

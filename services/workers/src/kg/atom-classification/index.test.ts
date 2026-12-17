@@ -1,4 +1,9 @@
-import { expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
+import * as dns from 'node:dns';
+import * as dnsPromises from 'node:dns/promises';
+import * as http from 'node:http';
+import * as https from 'node:https';
+import * as runtimeModule from '@0xintuition/atom-services/runtime';
 import type { KgActionDb } from '@0xintuition/database-kg/actions';
 import type { IdentityRungProjection } from '../../core/identity-contract';
 import type { IidLadderAdapter } from '../../core/iid-ladder';
@@ -42,6 +47,8 @@ function harness(
 		iid?: string | null;
 		ladder?: IidLadderAdapter;
 		structured?: boolean;
+		data?: string;
+		parseResult?: Record<string, unknown>;
 	} = {}
 ) {
 	const controller = new AbortController();
@@ -56,22 +63,24 @@ function harness(
 		iid: options.iid ?? null,
 		classificationAttempts: 1,
 		processingMeta: { classificationRunId: 'fixture-run' },
-		data: null,
+		data: options.data ?? null,
 		dataHex: null,
-		parseResult: options.structured
-			? {
-					kind: 'json',
-					normalizedInput: '{}',
-					structuredDocument: {
-						source: 'inline_json',
-						format: 'jsonld',
-						topLevelType: 'object',
-						schemaType: 'Book',
-						data: { '@type': 'Book' },
-						urlCandidates: [],
-					},
-				}
-			: { kind: 'iid', normalizedInput: identity.canonical, identity },
+		parseResult: options.parseResult
+			? options.parseResult
+			: options.structured
+				? {
+						kind: 'json',
+						normalizedInput: '{}',
+						structuredDocument: {
+							source: 'inline_json',
+							format: 'jsonld',
+							topLevelType: 'object',
+							schemaType: 'Book',
+							data: { '@type': 'Book' },
+							urlCandidates: [],
+						},
+					}
+				: { kind: 'iid', normalizedInput: identity.canonical, identity },
 	};
 	const db = {
 		async transaction<T>(run: (tx: KgActionDb) => Promise<T>) {
@@ -293,4 +302,228 @@ test('legacy classification completion does not open an alias transaction', asyn
 	await runKgClassificationWorker(fixture.input);
 	expect(fixture.events).toEqual(['complete']);
 	expect(fixture.aliases).toEqual([]);
+});
+
+// --- Legacy vocabulary through the classification stage (FR-22 to FR-25).
+// A transport that records and fails every DNS lookup, HTTP(S) request and
+// fetch; restored after this file.
+const originals = {
+	dns: { ...dns },
+	dnsPromises: { ...dnsPromises },
+	http: { ...http },
+	https: { ...https },
+	fetch: globalThis.fetch,
+};
+const requests: string[] = [];
+const refuse = (label: string): never => {
+	requests.push(label);
+	throw new Error('offline test transport');
+};
+beforeAll(() => {
+	mock.module('node:dns/promises', () => ({
+		...originals.dnsPromises,
+		lookup: async (host: string) => refuse(`dns:${host}`),
+	}));
+	mock.module('node:dns', () => ({
+		...originals.dns,
+		lookup: (host: string) => refuse(`dns:${host}`),
+	}));
+	mock.module('node:http', () => ({
+		...originals.http,
+		request: () => refuse('http'),
+		get: () => refuse('http'),
+	}));
+	mock.module('node:https', () => ({
+		...originals.https,
+		request: () => refuse('https'),
+		get: () => refuse('https'),
+	}));
+	globalThis.fetch = (async () => refuse('fetch')) as unknown as typeof fetch;
+});
+afterAll(() => {
+	mock.module('node:dns/promises', () => originals.dnsPromises);
+	mock.module('node:dns', () => originals.dns);
+	mock.module('node:http', () => originals.http);
+	mock.module('node:https', () => originals.https);
+	globalThis.fetch = originals.fetch;
+});
+
+/** Wraps the worker's classification runtime to count engine calls and list its plugins. */
+function spyOnRuntime() {
+	const calls: string[] = [];
+	const pluginIds: string[][] = [];
+	const original = runtimeModule.createClassificationRuntime;
+	const spy = spyOn(runtimeModule, 'createClassificationRuntime').mockImplementation((options) => {
+		const runtime = original(options);
+		pluginIds.push(runtime.engine.listPlugins().map((manifest) => manifest.id));
+		const classify = runtime.engine.classify.bind(runtime.engine);
+		return {
+			...runtime,
+			engine: Object.assign(Object.create(runtime.engine), {
+				classify: (
+					request: Parameters<typeof classify>[0],
+					options?: Parameters<typeof classify>[1]
+				) => {
+					calls.push(request.input);
+					return classify(request, options);
+				},
+			}),
+		};
+	});
+	return { calls, pluginIds, restore: () => spy.mockRestore() };
+}
+
+async function classifyNode(options: {
+	data: string | null;
+	parseResult: Record<string, unknown>;
+}) {
+	const fixture = harness({
+		enabled: false,
+		data: options.data ?? undefined,
+		parseResult: options.parseResult,
+	});
+	const runtime = spyOnRuntime();
+	requests.length = 0;
+	try {
+		await runKgClassificationWorker(fixture.input);
+	} finally {
+		runtime.restore();
+		fixture.controller.abort();
+	}
+	return {
+		completion: fixture.completion() ?? {},
+		engineCalls: runtime.calls,
+		pluginIds: runtime.pluginIds,
+	};
+}
+
+describe('legacy vocabulary in the classification stage', () => {
+	test('AC-27: the worker runtime runs the atom-services plugin list, ending with legacy-vocabulary', async () => {
+		const { pluginIds } = await classifyNode({
+			data: 'https://schema.org/keywords',
+			parseResult: { kind: 'url', normalizedInput: 'https://schema.org/keywords' },
+		});
+		const config = loadWorkerConfig({ WORKERS_CACHE_PROVIDER: 'none' });
+		const atomServices = runtimeModule.createCoreProcessingRuntime({
+			defaultPreset: config.defaultPreset,
+			cacheProvider: 'none',
+			memoryCacheMaxEntries: 10,
+			classificationMemoryCacheMaxEntries: 10,
+			classificationResolverCacheTtlMs: 1000,
+			cacheHttpTimeoutMs: 1000,
+			env: {},
+		}).classification.pluginIds;
+		expect(pluginIds).toHaveLength(1);
+		expect(pluginIds[0]).toEqual(atomServices);
+		expect(pluginIds[0]?.at(-1)).toBe('legacy-vocabulary');
+	});
+
+	test('AC-28: a term atom completes as DefinedTerm with its document and no target, offline', async () => {
+		const term = 'https://schema.org/keywords';
+		const { completion, engineCalls } = await classifyNode({
+			data: term,
+			parseResult: { kind: 'url', normalizedInput: term, canonicalId: term },
+		});
+		expect(engineCalls).toEqual([term]);
+		expect(completion).toMatchObject({
+			classificationStatus: 'completed',
+			classificationType: 'DefinedTerm',
+			searchText: 'keywords https://schema.org/keywords',
+		});
+		expect(JSON.stringify(completion.dataResolved)).toBe(
+			'{"@context":"https://schema.org","@type":"DefinedTerm","name":"keywords","termCode":"keywords","inDefinedTermSet":"https://schema.org","url":"https://schema.org/keywords"}'
+		);
+		const result = completion.classificationResult as Record<string, unknown>;
+		expect(result).toMatchObject({ schemaType: 'DefinedTerm', provider: 'legacy-vocabulary' });
+		expect(result).not.toHaveProperty('targetUrl');
+		expect(result).not.toHaveProperty('targetSource');
+		expect(requests).toEqual([]);
+	});
+
+	test('AC-29: caip10 atoms are EthereumAccount and Thing with the canonical value, offline', async () => {
+		const cases = [
+			[
+				'caip10:eip155:8453:0x52908400098527886E0F7030069857D2E4169EE7',
+				'EthereumAccount',
+				'eip155:8453:0x52908400098527886e0f7030069857d2e4169ee7',
+			],
+			[
+				'caip10:bip122:000000000019d6689c085ae165831e93:128Lkh3S7CkDTBZ8W7BbpsN3YYizJMp8p6',
+				'Thing',
+				'bip122:000000000019d6689c085ae165831e93:128Lkh3S7CkDTBZ8W7BbpsN3YYizJMp8p6',
+			],
+		] as const;
+		for (const [data, type, canonical] of cases) {
+			const { completion } = await classifyNode({
+				data,
+				parseResult: { kind: 'plain_string', normalizedInput: data },
+			});
+			expect(completion).toMatchObject({
+				classificationStatus: 'completed',
+				classificationType: type,
+				classificationResult: {
+					schemaType: type,
+					canonicalId: canonical,
+					provider: 'legacy-vocabulary',
+				},
+			});
+			expect(completion).not.toHaveProperty('dataResolved');
+			expect(completion).not.toHaveProperty('searchText');
+		}
+		expect(requests).toEqual([]);
+	});
+
+	const documentParse = (data: Record<string, unknown>) => ({
+		kind: 'json',
+		normalizedInput: JSON.stringify(data),
+		structuredDocument: {
+			source: 'inline_json',
+			format: 'jsonld',
+			topLevelType: 'object',
+			schemaType: data['@type'],
+			urlCandidates: [],
+			data,
+		},
+	});
+
+	test('AC-30: a Thing with a GitHub repository url is refined without calling the engine', async () => {
+		const url = 'https://github.com/0xIntuition/intuition-core';
+		const { completion, engineCalls } = await classifyNode({
+			data: null,
+			parseResult: documentParse({ '@context': 'https://schema.org', '@type': 'Thing', url }),
+		});
+		expect(engineCalls).toEqual([]);
+		expect(completion).toMatchObject({
+			classificationStatus: 'completed',
+			classificationType: 'SoftwareSourceCode',
+			classificationResult: { refinement: { from: 'Thing', by: 'url-pattern', url } },
+		});
+	});
+
+	test('AC-30: a company home page stays Thing and a social Person stays Person, engine not called', async () => {
+		for (const [data, type] of [
+			[
+				{
+					'@context': 'https://schema.org',
+					'@type': 'Thing',
+					url: 'https://www.intuition.systems/',
+				},
+				'Thing',
+			],
+			[
+				{ '@context': 'https://schema.org', '@type': 'Person', url: 'https://x.com/intuition' },
+				'Person',
+			],
+		] as const) {
+			const { completion, engineCalls } = await classifyNode({
+				data: null,
+				parseResult: documentParse(data),
+			});
+			expect(engineCalls).toEqual([]);
+			expect(completion.classificationType).toBe(type);
+			expect(completion.classificationResult as Record<string, unknown>).not.toHaveProperty(
+				'refinement'
+			);
+		}
+	});
 });

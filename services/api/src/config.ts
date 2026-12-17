@@ -28,7 +28,33 @@ export type ApiConfig = {
 	 * until identity/context ingestion and consumer compatibility are verified.
 	 */
 	atomSemanticReadsEnabled: boolean;
+	/**
+	 * Public IPFS gateway that `display.image` URLs point at, without a
+	 * trailing slash. Written into responses for every client, so it must not
+	 * hold a credential.
+	 */
+	ipfsGatewayBaseUrl: string;
 };
+
+export const DEFAULT_API_IPFS_GATEWAY_BASE_URL = 'https://ipfs.io';
+
+/**
+ * `API_IPFS_GATEWAY_BASE_URL`: blank means the default. The error names the
+ * setting and never repeats the value, which could hold a credential.
+ */
+export function parseIpfsGatewayBaseUrl(raw: string | undefined): string {
+	const value = raw?.trim() || DEFAULT_API_IPFS_GATEWAY_BASE_URL;
+	const url = URL.canParse(value) ? new URL(value) : undefined;
+	if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) {
+		throw new Error('API_IPFS_GATEWAY_BASE_URL must be an http or https URL');
+	}
+	if (url.username || url.password || url.search || url.hash) {
+		throw new Error(
+			'API_IPFS_GATEWAY_BASE_URL must not contain credentials, a query or a fragment: it is served to every client'
+		);
+	}
+	return value.replace(/\/+$/, '');
+}
 
 function parseAuthMode(raw: string | undefined): ApiAuthMode {
 	const mode = (raw ?? 'public-read').trim().toLowerCase();
@@ -69,5 +95,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 			env.API_ATOM_SEMANTIC_READS_ENABLED,
 			'API_ATOM_SEMANTIC_READS_ENABLED'
 		),
+		ipfsGatewayBaseUrl: parseIpfsGatewayBaseUrl(env.API_IPFS_GATEWAY_BASE_URL),
 	};
 }

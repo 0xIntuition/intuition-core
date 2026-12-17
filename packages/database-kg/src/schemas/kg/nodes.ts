@@ -73,6 +73,12 @@ export const nodes = kgSchema.table(
 		index('idx_nodes_created_by_created_at').on(t.createdBy, t.createdAt),
 		index('idx_nodes_data_hex').on(t.dataHex),
 		index('idx_nodes_iid').on(t.iid).where(sql`${t.iid} IS NOT NULL`),
+		// IPFS resolve loop requeue step: IPFS atoms whose cache row may have settled.
+		index('idx_nodes_ipfs_unresolved_cid')
+			.on(sql`(${t.parseResult}->'identifiers'->>'cid')`)
+			.where(
+				sql`${t.rawType} = 'ipfs_uri' AND ${t.parseResult}->'ipfs'->>'status' IN ('pending', 'unavailable')`
+			),
 		index('idx_nodes_parse_recovery').on(t.parseStatus, t.parseLeaseExpiresAt, t.createdAt),
 		index('idx_nodes_classification_recovery').on(
 			t.classificationStatus,

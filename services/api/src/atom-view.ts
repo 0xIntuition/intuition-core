@@ -1,3 +1,5 @@
+import { DEFAULT_API_IPFS_GATEWAY_BASE_URL } from './config';
+
 export type AtomRawView = {
 	type: string;
 	data: string | null;
@@ -62,7 +64,19 @@ export type AtomResolutionView = {
 export type AtomDisplayView = {
 	name?: string;
 	description?: string;
+	/** A URL a client can load: an http(s) or `data:image/` value, or a gateway URL for an `ipfs://` image. */
 	image?: string;
+	/** The original `ipfs://` value when `image` is a gateway URL built from it. */
+	imageUri?: string;
+};
+
+export type AtomViewOptions = {
+	/**
+	 * `API_IPFS_GATEWAY_BASE_URL` without a trailing slash. `display.image`
+	 * points `ipfs://` images at `<base>/ipfs/<cid and path>`. Defaults to
+	 * `DEFAULT_API_IPFS_GATEWAY_BASE_URL`.
+	 */
+	ipfsGatewayBaseUrl?: string;
 };
 
 export type AtomViewFields = {
@@ -101,9 +115,13 @@ const LIST_INTERNAL_EVIDENCE = [
  * List queries select additional evidence to build the semantic envelope. Do
  * not expose those database fields until the additive response is enabled.
  */
-export function exposeAtomListView<T extends AtomViewSource>(atom: T, enabled: boolean) {
+export function exposeAtomListView<T extends AtomViewSource>(
+	atom: T,
+	enabled: boolean,
+	options: AtomViewOptions = {}
+) {
 	if (enabled) {
-		return omitFields(presentAtom(atom), LIST_INTERNAL_EVIDENCE);
+		return omitFields(presentAtom(atom, options), LIST_INTERNAL_EVIDENCE);
 	}
 	return omitFields(atom, ['iid', ...LIST_INTERNAL_EVIDENCE] as const);
 }
@@ -112,8 +130,12 @@ export function exposeAtomListView<T extends AtomViewSource>(atom: T, enabled: b
  * Detail queries historically exposed the full node row. Persisted `iid` and
  * joined context were added later and remain hidden on the legacy path.
  */
-export function exposeAtomDetailView<T extends AtomViewSource>(atom: T, enabled: boolean) {
-	return enabled ? presentAtom(atom) : omitFields(atom, ['iid', 'context'] as const);
+export function exposeAtomDetailView<T extends AtomViewSource>(
+	atom: T,
+	enabled: boolean,
+	options: AtomViewOptions = {}
+) {
+	return enabled ? presentAtom(atom, options) : omitFields(atom, ['iid', 'context'] as const);
 }
 
 /** Map storage evidence without decoding, normalizing, sorting, or deduplicating it. */
@@ -131,20 +153,27 @@ export function presentPersistedAtomContext(context: PersistedAtomContextSource)
 }
 
 /** Return the byte-for-byte legacy object shape while exposure is disabled. */
-export function exposeAtomView<T extends AtomViewSource>(atom: T, enabled: false): T;
 export function exposeAtomView<T extends AtomViewSource>(
 	atom: T,
-	enabled: true
+	enabled: false,
+	options?: AtomViewOptions
+): T;
+export function exposeAtomView<T extends AtomViewSource>(
+	atom: T,
+	enabled: true,
+	options?: AtomViewOptions
 ): T & AtomViewFields;
 export function exposeAtomView<T extends AtomViewSource>(
 	atom: T,
-	enabled: boolean
+	enabled: boolean,
+	options?: AtomViewOptions
 ): T | (T & AtomViewFields);
 export function exposeAtomView<T extends AtomViewSource>(
 	atom: T,
-	enabled: boolean
+	enabled: boolean,
+	options: AtomViewOptions = {}
 ): T | (T & AtomViewFields) {
-	return enabled ? presentAtom(atom) : atom;
+	return enabled ? presentAtom(atom, options) : atom;
 }
 
 export type ExpandedAtomTermSource = AtomViewSource & { id: string };
@@ -156,10 +185,11 @@ export type ExpandedAtomTermSource = AtomViewSource & { id: string };
  */
 export function exposeExpandedAtomTerm<T extends ExpandedAtomTermSource>(
 	term: T,
-	enabled: boolean
+	enabled: boolean,
+	options: AtomViewOptions = {}
 ) {
 	if (enabled) {
-		return presentAtom(term);
+		return presentAtom(term, options);
 	}
 
 	return {
@@ -176,9 +206,15 @@ export function exposeExpandedAtomTerm<T extends ExpandedAtomTermSource>(
  * exists; in particular, an absent context reader must not look like an atom
  * with a proven empty context list.
  */
-export function presentAtom<T extends AtomViewSource>(atom: T): T & AtomViewFields {
+export function presentAtom<T extends AtomViewSource>(
+	atom: T,
+	options: AtomViewOptions = {}
+): T & AtomViewFields {
 	const identity = resolveIdentity(atom);
-	const display = resolveDisplay(atom.dataResolved);
+	const display = resolveDisplay(
+		atom.dataResolved,
+		options.ipfsGatewayBaseUrl ?? DEFAULT_API_IPFS_GATEWAY_BASE_URL
+	);
 	const classificationSource = readString(toRecord(atom.classificationResult)?.source);
 
 	return {
@@ -341,7 +377,7 @@ function readAnchorIneligibilityReason(
 		: undefined;
 }
 
-function resolveDisplay(value: unknown): AtomDisplayView | undefined {
+function resolveDisplay(value: unknown, ipfsGatewayBaseUrl: string): AtomDisplayView | undefined {
 	const root = toRecord(value);
 	if (!root) {
 		return undefined;
@@ -352,7 +388,7 @@ function resolveDisplay(value: unknown): AtomDisplayView | undefined {
 	);
 	const name = firstString(candidates, ['name', 'title', 'displayName', 'headline']);
 	const description = firstString(candidates, ['description', 'summary']);
-	const image = firstImage(candidates);
+	const image = firstImage(candidates, ipfsGatewayBaseUrl);
 
 	if (!name && !description && !image) {
 		return undefined;
@@ -361,7 +397,7 @@ function resolveDisplay(value: unknown): AtomDisplayView | undefined {
 	return {
 		...(name ? { name } : {}),
 		...(description ? { description } : {}),
-		...(image ? { image } : {}),
+		...(image ? image : {}),
 	};
 }
 
@@ -387,7 +423,7 @@ function firstString(
 ): string | undefined {
 	for (const record of records) {
 		for (const field of fields) {
-			const value = readString(record[field]);
+			const value = readDisplayString(record[field]);
 			if (value) {
 				return value;
 			}
@@ -396,31 +432,72 @@ function firstString(
 	return undefined;
 }
 
-function firstImage(records: ReadonlyArray<Record<string, unknown>>): string | undefined {
-	const fields = [
-		'image',
-		'imageUrl',
-		'image_url',
-		'thumbnailUrl',
-		'thumbnail',
-		'avatarUrl',
-		'profileImageUrl',
-		'logo',
-	] as const;
+const IMAGE_FIELDS = [
+	'image',
+	'imageUrl',
+	'image_url',
+	'thumbnailUrl',
+	'thumbnail',
+	'avatarUrl',
+	'profileImageUrl',
+	'logo',
+] as const;
 
+/**
+ * The first image value a client can load. A value that is not an
+ * `ipfs://` reference, an http(s) URL or a `data:image/` URL is treated as
+ * absent, so the next candidate is tried.
+ */
+function firstImage(
+	records: ReadonlyArray<Record<string, unknown>>,
+	ipfsGatewayBaseUrl: string
+): Pick<AtomDisplayView, 'image' | 'imageUri'> | undefined {
 	for (const record of records) {
-		for (const field of fields) {
+		for (const field of IMAGE_FIELDS) {
 			const value = record[field];
-			const direct = readString(value);
-			if (direct) {
-				return direct;
-			}
 			const nested = toRecord(value);
-			const nestedUrl = readString(nested?.url) ?? readString(nested?.contentUrl);
-			if (nestedUrl) {
-				return nestedUrl;
+			const values = nested
+				? [nested.url, nested.contentUrl]
+				: Array.isArray(value)
+					? value
+					: [value];
+			for (const entry of values) {
+				const candidate = readDisplayString(entry);
+				const image = candidate ? toLoadableImage(candidate, ipfsGatewayBaseUrl) : undefined;
+				if (image) {
+					return image;
+				}
 			}
 		}
+	}
+	return undefined;
+}
+
+/** `ipfs://<cid>[/<path>]`, optionally written `ipfs://ipfs/<cid>[/<path>]`. */
+const IPFS_IMAGE = /^ipfs:\/\/(ipfs\/)?([A-Za-z0-9]+(\/.*)?)$/;
+const WEB_IMAGE = /^(https?:\/\/|data:image\/)/i;
+
+function toLoadableImage(
+	value: string,
+	ipfsGatewayBaseUrl: string
+): Pick<AtomDisplayView, 'image' | 'imageUri'> | undefined {
+	const ipfs = IPFS_IMAGE.exec(value);
+	if (ipfs) {
+		return { image: `${ipfsGatewayBaseUrl}/ipfs/${ipfs[2]}`, imageUri: value };
+	}
+	return WEB_IMAGE.test(value) ? { image: value } : undefined;
+}
+
+/** Display strings that carry no value in legacy documents. */
+const ABSENT_DISPLAY_STRINGS = new Set(['', 'null', 'undefined']);
+
+function readDisplayString(value: unknown): string | undefined {
+	if (typeof value === 'string') {
+		const trimmed = value.trim();
+		return ABSENT_DISPLAY_STRINGS.has(trimmed) ? undefined : trimmed;
+	}
+	if (Array.isArray(value)) {
+		return value.map(readDisplayString).find((entry): entry is string => entry !== undefined);
 	}
 	return undefined;
 }

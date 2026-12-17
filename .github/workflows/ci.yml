@@ -53,6 +53,7 @@ jobs:
           docker compose -f docker-compose.datastores.yml config -q
           COMPOSE_FILE=docker-compose.yml:docker-compose.published.yml INTUITION_CORE_IMAGE_TAG=ci docker compose config -q
           COMPOSE_FILE=docker-compose.yml:docker-compose.published.yml INTUITION_CORE_IMAGE_TAG=ci docker compose --profile indexing config -q
+          REQUIRE_DOCKER_COMPOSE=1 bun test tests/compose-env.test.ts
           published_json=$(mktemp)
           published_indexing_json=$(mktemp)
           published_digest_json=$(mktemp)

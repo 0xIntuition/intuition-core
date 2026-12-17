@@ -1,19 +1,25 @@
 import { parseAtom } from '@0xintuition/atom-parser/parse';
+import type { ParseOptions, ParseResult } from '@0xintuition/atom-parser/types';
 import {
 	claimNodeProcessingStage,
 	completeNodeProcessingStage,
 	failNodeProcessingStage,
+	getIpfsDocument,
 	getNodeForProcessing,
 	inKgTransaction,
+	insertPendingIpfsDocument,
 	type KgActionDb,
 	listNodeProcessingCandidates,
 	markNodeProcessingStageSkipped,
 	markNodeProcessingStagesSkipped,
 	reapStuckProcessingNodes,
 	releaseClaimedProcessingStageLeases,
+	resetCorruptIpfsDocument,
 } from '@0xintuition/database-kg/actions';
 import { type IidInspectionAdapter, parseAtomWithIidRead } from '../../core/iid-inspection';
-import { resolveParseSearchText } from '../../core/parse';
+import { checkIpfsReference, type IpfsReferenceCheck } from '../../core/ipfs-verify';
+import { buildParseCompletion, type IpfsParseStatus } from '../../core/parse';
+import { isSchemaOrgTermInput } from '../../core/structured-targets';
 import type { CircuitBreaker } from '../../shared/circuit-breaker';
 import type { WorkerConfig } from '../../shared/config';
 import {
@@ -34,10 +40,56 @@ import {
 } from '../../shared/reconciliation';
 import type { Heartbeat } from '../../shared/watchdog';
 import { getProcessingMetaString } from '../processing';
+import {
+	createIpfsCacheLookup,
+	type IpfsCacheLookup,
+	type IpfsCompletionWrite,
+	ipfsCacheMetricResult,
+	resolveIpfsParseStatus,
+} from './ipfs-cache-resolver';
 
 const WORKER = 'kg-parse-worker';
 
-export async function runKgParsingWorker(input: {
+/**
+ * The database actions the parse stage calls. Production passes the
+ * `@0xintuition/database-kg/actions` functions (`KG_PARSE_ACTIONS`); a test
+ * may pass an in-memory implementation with the same signatures.
+ */
+export type KgParseActions = {
+	getNodeForProcessing: typeof getNodeForProcessing;
+	claimNodeProcessingStage: typeof claimNodeProcessingStage;
+	completeNodeProcessingStage: typeof completeNodeProcessingStage;
+	failNodeProcessingStage: typeof failNodeProcessingStage;
+	inKgTransaction: typeof inKgTransaction;
+	markNodeProcessingStageSkipped: typeof markNodeProcessingStageSkipped;
+	markNodeProcessingStagesSkipped: typeof markNodeProcessingStagesSkipped;
+	reapStuckProcessingNodes: typeof reapStuckProcessingNodes;
+	listNodeProcessingCandidates: typeof listNodeProcessingCandidates;
+	releaseClaimedProcessingStageLeases: typeof releaseClaimedProcessingStageLeases;
+	getIpfsDocument: typeof getIpfsDocument;
+	insertPendingIpfsDocument: typeof insertPendingIpfsDocument;
+	resetCorruptIpfsDocument: typeof resetCorruptIpfsDocument;
+};
+
+export const KG_PARSE_ACTIONS: KgParseActions = {
+	getNodeForProcessing,
+	claimNodeProcessingStage,
+	completeNodeProcessingStage,
+	failNodeProcessingStage,
+	inKgTransaction,
+	markNodeProcessingStageSkipped,
+	markNodeProcessingStagesSkipped,
+	reapStuckProcessingNodes,
+	listNodeProcessingCandidates,
+	releaseClaimedProcessingStageLeases,
+	getIpfsDocument,
+	insertPendingIpfsDocument,
+	resetCorruptIpfsDocument,
+};
+
+export type ParseAtomFn = (input: string, options: ParseOptions) => Promise<ParseResult>;
+
+export type KgParseWorkerInput = {
 	db: KgActionDb;
 	config: WorkerConfig;
 	logger: Logger;
@@ -49,23 +101,71 @@ export async function runKgParsingWorker(input: {
 		runtime: CircuitBreaker;
 	};
 	iidInspection?: IidInspectionAdapter;
-}): Promise<void> {
+	/** Defaults to `KG_PARSE_ACTIONS`. */
+	actions?: KgParseActions;
+	/** Defaults to `parseAtom` from `@0xintuition/atom-parser/parse`. */
+	parseAtom?: ParseAtomFn;
+	/** Clock for the IPFS cache writes. Defaults to the wall clock. */
+	now?: () => Date;
+};
+
+/**
+ * The options one atom is parsed with (FR-7, FR-23).
+ *
+ * - An IPFS atom (the reference check returned a CID or a rejection) gets the
+ *   configured options with `remoteFetch: true` and the cache-only resolver,
+ *   whatever `WORKERS_PARSE_REMOTE_FETCH` says. With a resolver set the parser
+ *   makes no request for it.
+ * - A schema.org vocabulary term (`isSchemaOrgTermInput`) gets
+ *   `remoteFetch: false`.
+ * - Every other atom keeps the configured `remoteFetch`.
+ *
+ * Every atom carries the resolver, so a parser that classifies an atom as
+ * IPFS when the reference check did not still cannot fetch it. No atom gets
+ * `ipfsGatewayBaseUrl`: `WorkerConfig.parseOptions` has no such key.
+ */
+export function selectParseOptions(input: {
+	rawInput: string;
+	reference: IpfsReferenceCheck | undefined;
+	parseOptions: WorkerConfig['parseOptions'];
+	resolver: NonNullable<ParseOptions['ipfsResolver']>;
+}): ParseOptions {
+	const configured: ParseOptions = input.parseOptions;
+	if (input.reference) {
+		return { ...configured, remoteFetch: true, ipfsResolver: input.resolver };
+	}
+	if (isSchemaOrgTermInput(input.rawInput)) {
+		return { ...configured, remoteFetch: false, ipfsResolver: input.resolver };
+	}
+	return { ...configured, ipfsResolver: input.resolver };
+}
+
+/**
+ * Builds the handler that claims and parses one node. `runKgParsingWorker`
+ * schedules it from its reconcile loop; tests call it directly.
+ */
+export function createKgParseNodeHandler(
+	input: Omit<KgParseWorkerInput, 'signal' | 'heartbeat'>
+): (nodeId: string) => Promise<void> {
 	if (input.config.iidReadEnabled && !input.iidInspection) {
 		throw new WorkerConfigurationError(
 			'WORKERS_IID_READ_ENABLED requires an @0xintuition/iid inspection adapter.'
 		);
 	}
+	const actions = input.actions ?? KG_PARSE_ACTIONS;
+	const parse = input.parseAtom ?? parseAtom;
+	const now = input.now ?? (() => new Date());
 
-	const processNode = async (nodeId: string) => {
+	return async (nodeId: string) => {
 		const node = await input.circuits.database.execute(() =>
-			getNodeForProcessing(input.db, nodeId)
+			actions.getNodeForProcessing(input.db, nodeId)
 		);
 		if (!node) {
 			return;
 		}
 
 		const claimed = await input.circuits.database.execute(() =>
-			claimNodeProcessingStage(input.db, {
+			actions.claimNodeProcessingStage(input.db, {
 				stage: 'parse',
 				nodeId,
 				workerId: input.config.workerId,
@@ -95,14 +195,14 @@ export async function runKgParsingWorker(input: {
 				// `classification_status = pending`, and prerequisite-driven candidate
 				// selection would never pick it up again.
 				await input.circuits.database.execute(() =>
-					inKgTransaction(input.db, async (tx) => {
-						await markNodeProcessingStageSkipped(tx, {
+					actions.inKgTransaction(input.db, async (tx) => {
+						await actions.markNodeProcessingStageSkipped(tx, {
 							stage: 'parse',
 							nodeId: claimed.id,
 							runId,
 							reason: 'Node has no data or dataHex to parse.',
 						});
-						await markNodeProcessingStagesSkipped(tx, {
+						await actions.markNodeProcessingStagesSkipped(tx, {
 							nodeId: claimed.id,
 							stages: ['classification', 'enrichment'],
 							reason: 'Parse skipped because node has no data or dataHex.',
@@ -113,29 +213,77 @@ export async function runKgParsingWorker(input: {
 				return;
 			}
 
-			const parseOutcome = await parseAtomWithIidRead({
-				rawInput,
-				iidReadEnabled: input.config.iidReadEnabled,
-				...(input.iidInspection ? { adapter: input.iidInspection } : {}),
-				parseLegacy: () =>
-					input.circuits.runtime.execute(() => parseAtom(rawInput, input.config.parseOptions)),
+			const reference = checkIpfsReference(rawInput);
+			const lookup: IpfsCacheLookup = createIpfsCacheLookup({
+				reference,
+				readRow: (cid) =>
+					input.circuits.database.execute(() => actions.getIpfsDocument(input.db, { cid })),
+				timeoutMs: input.config.parseOptions.ipfsRequestTimeoutMs,
 			});
+			const options = selectParseOptions({
+				rawInput,
+				reference,
+				parseOptions: input.config.parseOptions,
+				resolver: lookup.resolver,
+			});
+
+			let parseOutcome: Awaited<ReturnType<typeof parseAtomWithIidRead>> | undefined;
+			let parseError: unknown;
+			try {
+				parseOutcome = await parseAtomWithIidRead({
+					rawInput,
+					iidReadEnabled: input.config.iidReadEnabled,
+					...(input.iidInspection ? { adapter: input.iidInspection } : {}),
+					parseLegacy: () => input.circuits.runtime.execute(() => parse(rawInput, options)),
+				});
+			} catch (error) {
+				parseError = error;
+			}
+
+			// A cache read that failed or outlived the parser's deadline is a
+			// database error for this claim: nothing below runs, so no completion,
+			// pending row or reset is written from a row the worker did not learn.
+			const cache = lookup.outcome();
+			if (cache.state === 'failed') {
+				throw cache.error;
+			}
+			if (!parseOutcome) {
+				throw parseError;
+			}
+
 			const compact = parseOutcome.result;
+			let ipfs: IpfsParseStatus | undefined;
+			let cacheWrite: IpfsCompletionWrite = { kind: 'none' };
+			if (compact.kind === 'ipfs') {
+				if (!reference) {
+					throw new Error('Parser returned an IPFS result the reference check did not accept.');
+				}
+				({ ipfs, write: cacheWrite } = resolveIpfsParseStatus(reference, cache));
+			}
+			const cacheResult = ipfsCacheMetricResult(cache);
+			if (cacheResult) {
+				input.metrics.incrementIpfsCache(cacheResult);
+			}
+
+			const completion = buildParseCompletion({ result: compact, ...(ipfs ? { ipfs } : {}) });
 			await input.circuits.database.execute(() =>
-				completeNodeProcessingStage(input.db, {
-					stage: 'parse',
-					nodeId: claimed.id,
-					runId,
-					data: compact,
-					promotedFields: {
-						searchText: resolveParseSearchText(compact),
-						...(compact.identity
-							? { rawType: 'iid' as const, iid: compact.identity.canonical }
-							: {}),
-						...(compact.structuredDocument?.data !== undefined
-							? { dataResolved: compact.structuredDocument.data }
-							: {}),
-					},
+				actions.inKgTransaction(input.db, async (tx) => {
+					if (cacheWrite.kind === 'reset_corrupt') {
+						await actions.resetCorruptIpfsDocument(tx, { cid: cacheWrite.cid, now: now() });
+					} else if (cacheWrite.kind === 'insert_pending') {
+						await actions.insertPendingIpfsDocument(tx, {
+							cid: cacheWrite.cid,
+							codec: cacheWrite.codec,
+							now: now(),
+						});
+					}
+					await actions.completeNodeProcessingStage(tx, {
+						stage: 'parse',
+						nodeId: claimed.id,
+						runId,
+						data: completion.data,
+						promotedFields: completion.promotedFields,
+					});
 				})
 			);
 			input.metrics.increment('completed', 'parse');
@@ -143,6 +291,7 @@ export async function runKgParsingWorker(input: {
 			logger.info('kg parse completed', {
 				durationMs: Date.now() - startedAt,
 				kind: compact.kind,
+				...(ipfs ? { ipfsStatus: ipfs.status } : {}),
 				...(parseOutcome.fallbackReason ? { iidFallbackReason: parseOutcome.fallbackReason } : {}),
 			});
 		} catch (error) {
@@ -151,7 +300,7 @@ export async function runKgParsingWorker(input: {
 				maxAttempts: input.config.maxAttempts,
 			});
 			await input.circuits.database.execute(() =>
-				failNodeProcessingStage(input.db, {
+				actions.failNodeProcessingStage(input.db, {
 					stage: 'parse',
 					nodeId: claimed.id,
 					runId,
@@ -172,7 +321,11 @@ export async function runKgParsingWorker(input: {
 			}
 		}
 	};
+}
 
+export async function runKgParsingWorker(input: KgParseWorkerInput): Promise<void> {
+	const actions = input.actions ?? KG_PARSE_ACTIONS;
+	const processNode = createKgParseNodeHandler(input);
 	const maxPending = input.config.concurrency * RECONCILE_BATCH_SIZE_MULTIPLIER;
 	const { inflight, pending, schedule, takeWorkerError } = createBoundedScheduler({
 		concurrency: input.config.concurrency,
@@ -209,7 +362,7 @@ export async function runKgParsingWorker(input: {
 				// never re-claimed (the claim filter requires `attempts < maxAttempts`)
 				// and never appear as terminal failures in operator dashboards.
 				const reaped = await input.circuits.database.execute(() =>
-					reapStuckProcessingNodes(input.db, {
+					actions.reapStuckProcessingNodes(input.db, {
 						stage: 'parse',
 						maxAttempts: input.config.maxAttempts,
 						limit: maxPending,
@@ -230,7 +383,7 @@ export async function runKgParsingWorker(input: {
 
 				const limit = input.config.concurrency * RECONCILE_BATCH_SIZE_MULTIPLIER;
 				const nodes = await input.circuits.database.execute(() =>
-					listNodeProcessingCandidates(input.db, {
+					actions.listNodeProcessingCandidates(input.db, {
 						stage: 'parse',
 						limit,
 						maxAttempts: input.config.maxAttempts,
@@ -264,7 +417,7 @@ export async function runKgParsingWorker(input: {
 		// instead of waiting up to `WORKERS_LEASE_MS` for natural expiry.
 		try {
 			const released = await input.circuits.database.execute(() =>
-				releaseClaimedProcessingStageLeases(input.db, {
+				actions.releaseClaimedProcessingStageLeases(input.db, {
 					stage: 'parse',
 					workerId: input.config.workerId,
 				})

@@ -272,3 +272,25 @@ test.each([
 		}
 	}
 });
+
+describe('command registration', () => {
+	/** A database that fails any use, so a test proves routing without a query. */
+	const untouchable = new Proxy({} as KgActionDb, {
+		get: () => {
+			throw new Error('database used');
+		},
+	});
+
+	test.each([
+		['kg-resolve-ipfs', 'kg-resolve-ipfs: unknown argument "--bogus"'],
+		['kg-requeue-stale-parse', 'kg-requeue-stale-parse: unknown argument "--bogus"'],
+	])('%s is routed to its command, which rejects a bad flag before any read', async (verb, message) => {
+		await expect(runKgCommand(untouchable, [verb, '--bogus'])).rejects.toThrow(message);
+	});
+
+	test('an unknown command lists both new verbs', async () => {
+		const rejection = runKgCommand(untouchable, ['kg-nope']);
+		await expect(rejection).rejects.toThrow('kg-requeue-stale-parse');
+		await expect(runKgCommand(untouchable, ['kg-nope'])).rejects.toThrow('kg-resolve-ipfs');
+	});
+});

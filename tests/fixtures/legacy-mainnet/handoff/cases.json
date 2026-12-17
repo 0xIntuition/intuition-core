@@ -1,0 +1,680 @@
+{
+	"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+	"targets": [
+		{
+			"name": "image only",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://schema.org\",\"@type\":\"Thing\",\"name\":\"Image only\",\"image\":\"https://images.example/only.png\"}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "image",
+							"url": "https://images.example/only.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Image only",
+						"image": "https://images.example/only.png"
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 4
+				}
+			},
+			"expected": null
+		},
+		{
+			"name": "image and url",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://schema.org\",\"@type\":\"Thing\",\"name\":\"Image and url\",\"image\":\"https://images.example/both.png\",\"url\":\"https://www.example.org/thing\"}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://www.example.org/thing"
+						},
+						{
+							"field": "image",
+							"url": "https://images.example/both.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Image and url",
+						"image": "https://images.example/both.png",
+						"url": "https://www.example.org/thing"
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 5
+				}
+			},
+			"expected": {
+				"url": "https://www.example.org/thing",
+				"source": "structured_document"
+			}
+		},
+		{
+			"name": "contentUrl, downloadUrl and sameAs",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://schema.org\",\"@type\":\"Thing\",\"name\":\"Media links\",\"contentUrl\":\"https://cdn.example/file.bin\",\"downloadUrl\":\"https://cdn.example/download.zip\",\"sameAs\":[\"not a url\",42,\" https://en.wikipedia.org/wiki/Example \",\"https://example.net/second\"]}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "contentUrl",
+							"url": "https://cdn.example/file.bin"
+						},
+						{
+							"field": "downloadUrl",
+							"url": "https://cdn.example/download.zip"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://en.wikipedia.org/wiki/Example"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://example.net/second"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Media links",
+						"contentUrl": "https://cdn.example/file.bin",
+						"downloadUrl": "https://cdn.example/download.zip",
+						"sameAs": [
+							"not a url",
+							42,
+							" https://en.wikipedia.org/wiki/Example ",
+							"https://example.net/second"
+						]
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 6
+				}
+			},
+			"expected": {
+				"url": "https://en.wikipedia.org/wiki/Example",
+				"source": "structured_document_same_as"
+			}
+		},
+		{
+			"name": "contentUrl and downloadUrl only",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://schema.org\",\"@type\":\"Thing\",\"name\":\"Media only\",\"contentUrl\":\"https://cdn.example/file.bin\",\"downloadUrl\":\"https://cdn.example/download.zip\"}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "contentUrl",
+							"url": "https://cdn.example/file.bin"
+						},
+						{
+							"field": "downloadUrl",
+							"url": "https://cdn.example/download.zip"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Media only",
+						"contentUrl": "https://cdn.example/file.bin",
+						"downloadUrl": "https://cdn.example/download.zip"
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 5
+				}
+			},
+			"expected": null
+		},
+		{
+			"name": "vocabulary url",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://schema.org\",\"@type\":\"Thing\",\"name\":\"Vocabulary url\",\"url\":\"https://schema.org/Thing\"}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Thing"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary url",
+						"url": "https://schema.org/Thing"
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 4
+				}
+			},
+			"expected": null
+		},
+		{
+			"name": "vocabulary url beside a valid sameAs",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://schema.org\",\"@type\":\"Thing\",\"name\":\"Vocabulary url and sameAs\",\"url\":\"https://schema.org/Thing\",\"sameAs\":\"https://www.wikidata.org/wiki/Q42\"}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Thing"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary url and sameAs",
+						"url": "https://schema.org/Thing",
+						"sameAs": "https://www.wikidata.org/wiki/Q42"
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 5
+				}
+			},
+			"expected": {
+				"url": "https://www.wikidata.org/wiki/Q42",
+				"source": "structured_document_same_as"
+			}
+		},
+		{
+			"name": "padded url is selected trimmed",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"http://schema.org/\",\"@type\":\"Thing\",\"name\":\"Padded\",\"url\":\"  https://padded.example/page  \"}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "http://schema.org/",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://padded.example/page"
+						}
+					],
+					"data": {
+						"@context": "http://schema.org/",
+						"@type": "Thing",
+						"name": "Padded",
+						"url": "  https://padded.example/page  "
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 4
+				}
+			},
+			"expected": {
+				"url": "https://padded.example/page",
+				"source": "structured_document"
+			}
+		},
+		{
+			"name": "junk url falls through to sameAs",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://schema.org\",\"@type\":\"Thing\",\"name\":\"Junk url\",\"url\":\"null\",\"homepage\":\"https://home.example/\",\"sameAs\":[\"https://schema.org/Person\",\"https://same.example/x\"]}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "homepage",
+							"url": "https://home.example/"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://schema.org/Person"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://same.example/x"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Junk url",
+						"url": "null",
+						"homepage": "https://home.example/",
+						"sameAs": ["https://schema.org/Person", "https://same.example/x"]
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 6
+				}
+			},
+			"expected": {
+				"url": "https://same.example/x",
+				"source": "structured_document_same_as"
+			}
+		},
+		{
+			"name": "document without a schema.org context that has a contentUrl",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://example.com/vocab\",\"@type\":\"Thing\",\"name\":\"Other vocabulary\",\"contentUrl\":\"https://cdn.example/other.bin\",\"sameAs\":\"https://example.net/other\"}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://example.com/vocab",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "contentUrl",
+							"url": "https://cdn.example/other.bin"
+						}
+					],
+					"data": {
+						"@context": "https://example.com/vocab",
+						"@type": "Thing",
+						"name": "Other vocabulary",
+						"contentUrl": "https://cdn.example/other.bin",
+						"sameAs": "https://example.net/other"
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 5
+				}
+			},
+			"expected": "main"
+		}
+	],
+	"handoff": [
+		{
+			"name": "ipfs document whose only link is a vocabulary url",
+			"rawInput": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"storedClassificationTargetUrl": "https://schema.org/Person",
+			"parseResult": {
+				"kind": "ipfs",
+				"normalizedInput": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"identifiers": {
+					"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm"
+				},
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Person"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary link",
+						"description": "Only links to a vocabulary term",
+						"url": "https://schema.org/Person"
+					}
+				},
+				"ipfs": {
+					"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+					"status": "resolved"
+				},
+				"revision": 4
+			}
+		},
+		{
+			"name": "ipfs document whose only link is a vocabulary sameAs",
+			"rawInput": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"storedClassificationTargetUrl": "https://schema.org/Organization",
+			"parseResult": {
+				"kind": "ipfs",
+				"normalizedInput": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"identifiers": {
+					"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm"
+				},
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "sameAs",
+							"url": "https://schema.org/Organization"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary sameAs",
+						"description": "Only same-as a vocabulary term",
+						"sameAs": ["https://schema.org/Organization"]
+					}
+				},
+				"ipfs": {
+					"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+					"status": "resolved"
+				},
+				"revision": 4
+			}
+		},
+		{
+			"name": "url atom whose json response has only an image",
+			"rawInput": "https://atom.example/profile.json",
+			"storedClassificationTargetUrl": "https://images.example/avatar.png",
+			"parseResult": {
+				"kind": "url",
+				"normalizedInput": "https://atom.example/profile.json",
+				"canonicalId": "https://atom.example/profile.json",
+				"remote": {
+					"finalUrl": "https://atom.example/profile.json?view=final",
+					"contentType": "application/ld+json",
+					"subtype": "json"
+				},
+				"structuredDocument": {
+					"source": "resolved_url",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Person",
+					"urlCandidates": [
+						{
+							"field": "image",
+							"url": "https://images.example/avatar.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Person",
+						"name": "Image Person",
+						"image": "https://images.example/avatar.png"
+					}
+				},
+				"hints": {}
+			}
+		},
+		{
+			"name": "vocabulary url and three sameAs entries",
+			"rawInput": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"storedClassificationTargetUrl": null,
+			"parseResult": {
+				"kind": "ipfs",
+				"normalizedInput": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"identifiers": {
+					"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm"
+				},
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Thing"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://schema.org/Person"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://first.example/a"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://second.example/b"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Three sameAs",
+						"url": "https://schema.org/Thing",
+						"sameAs": [
+							"https://schema.org/Person",
+							"https://first.example/a",
+							"https://second.example/b"
+						]
+					}
+				},
+				"ipfs": {
+					"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+					"status": "resolved"
+				},
+				"revision": 4
+			}
+		}
+	],
+	"parity": [
+		{
+			"name": "resolved Thing with a Wikipedia url and no sameAs",
+			"rawInput": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"parseResult": {
+				"kind": "ipfs",
+				"normalizedInput": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"identifiers": {
+					"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm"
+				},
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://en.wikipedia.org/wiki/Ada_Lovelace"
+						},
+						{
+							"field": "image",
+							"url": "https://upload.example/ada.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Ada Lovelace",
+						"description": "Mathematician",
+						"image": "https://upload.example/ada.png",
+						"url": "https://en.wikipedia.org/wiki/Ada_Lovelace"
+					}
+				},
+				"ipfs": {
+					"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+					"status": "resolved"
+				},
+				"revision": 4
+			}
+		},
+		{
+			"name": "document without a schema.org context that has url and sameAs",
+			"rawInput": null,
+			"parseResult": {
+				"kind": "json",
+				"normalizedInput": "{\"@context\":\"https://example.com/vocab\",\"@type\":\"Thing\",\"name\":\"Other vocabulary\",\"url\":\"https://example.org/home\",\"sameAs\":[\"https://example.org/alt\",\"https://example.org/alt-2\"]}",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://example.com/vocab",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://example.org/home"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://example.org/alt"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://example.org/alt-2"
+						}
+					],
+					"data": {
+						"@context": "https://example.com/vocab",
+						"@type": "Thing",
+						"name": "Other vocabulary",
+						"url": "https://example.org/home",
+						"sameAs": ["https://example.org/alt", "https://example.org/alt-2"]
+					}
+				},
+				"hints": {
+					"topLevelType": "object",
+					"objectKeyCount": 5
+				}
+			}
+		},
+		{
+			"name": "url atom with no structured document",
+			"rawInput": "https://example.org/article",
+			"parseResult": {
+				"kind": "url",
+				"normalizedInput": "https://example.org/article",
+				"canonicalId": "https://example.org/article",
+				"remote": {
+					"finalUrl": "https://example.org/article/",
+					"contentType": "text/html",
+					"subtype": "html"
+				},
+				"hints": {}
+			}
+		}
+	],
+	"identityPlan": {
+		"name": "non-IPFS identity plan with no structured document and one provider artifact",
+		"parseResult": {
+			"kind": "iid",
+			"normalizedInput": "int:isbn:9780684832722",
+			"identity": {
+				"raw": "int:isbn:9780684832722",
+				"canonical": "int:isbn:9780684832722",
+				"scheme": "isbn",
+				"value": "9780684832722",
+				"anchorEligible": true,
+				"provenance": {
+					"producer": "adapter",
+					"version": "test"
+				}
+			}
+		},
+		"classificationResult": {
+			"status": "recognized",
+			"source": "future-adapter",
+			"identity": {
+				"raw": "int:isbn:9780684832722",
+				"canonical": "int:isbn:9780684832722",
+				"scheme": "isbn",
+				"value": "9780684832722",
+				"anchorEligible": true,
+				"provenance": {
+					"producer": "adapter",
+					"version": "test"
+				}
+			},
+			"providerPlan": {
+				"status": "planned",
+				"targets": [
+					{
+						"provider": "openlibrary",
+						"capabilities": ["metadata"],
+						"identifierHints": [
+							{
+								"kind": "isbn",
+								"value": "9780684832722"
+							}
+						]
+					}
+				],
+				"provenance": {
+					"producer": "registry-adapter",
+					"version": "test"
+				}
+			}
+		},
+		"artifacts": [
+			{
+				"artifact_type": "openlibrary",
+				"data": {
+					"title": "The Sovereign Individual",
+					"description": "A book",
+					"authors": ["James Dale Davidson", "William Rees-Mogg"],
+					"coverUrl": "https://covers.example/sovereign.jpg"
+				},
+				"meta": {
+					"pluginId": "openlibrary",
+					"provider": "openlibrary",
+					"fetchedAt": "2026-08-12T00:00:00.000Z",
+					"sourceUrl": "https://openlibrary.org/books/OL7721520M"
+				}
+			}
+		]
+	}
+}

@@ -68,6 +68,9 @@ services:
       # Additive identity/context/resolution/display response envelope. Keep
       # dark until reader compatibility has been verified end to end.
       API_ATOM_SEMANTIC_READS_ENABLED: ${API_ATOM_SEMANTIC_READS_ENABLED:-false}
+      # Public gateway for display.image URLs; served to every client, so it
+      # must not hold a credential.
+      API_IPFS_GATEWAY_BASE_URL: ${API_IPFS_GATEWAY_BASE_URL:-https://ipfs.io}
     ports:
       - "${API_HOST_PORT:-3000}:3000"
     depends_on:
@@ -118,6 +121,21 @@ services:
       # IID read and provider-resolution paths are independently dark-launched.
       WORKERS_IID_READ_ENABLED: ${WORKERS_IID_READ_ENABLED:-false}
       WORKERS_IID_RESOLUTION_ENABLED: ${WORKERS_IID_RESOLUTION_ENABLED:-false}
+      # IPFS resolve loop (parse worker). Defaults repeat the code defaults;
+      # tests/compose-env.test.ts fails if they drift. WORKERS_IPFS_GATEWAYS
+      # uses "-" so an empty value stays empty and means "no public pool".
+      WORKERS_IPFS_FETCH_ENABLED: ${WORKERS_IPFS_FETCH_ENABLED:-true}
+      WORKERS_IPFS_GATEWAYS: ${WORKERS_IPFS_GATEWAYS-https://ipfs.filebase.io,https://gateway.pinata.cloud}
+      WORKERS_IPFS_GATEWAY_RPS: ${WORKERS_IPFS_GATEWAY_RPS:-1}
+      WORKERS_IPFS_DEDICATED_GATEWAY_RPS: ${WORKERS_IPFS_DEDICATED_GATEWAY_RPS:-20}
+      WORKERS_IPFS_GATEWAY_MAX_CONCURRENT: ${WORKERS_IPFS_GATEWAY_MAX_CONCURRENT:-8}
+      WORKERS_IPFS_DEDICATED_GATEWAY_MAX_CONCURRENT: ${WORKERS_IPFS_DEDICATED_GATEWAY_MAX_CONCURRENT:-32}
+      WORKERS_IPFS_MAX_DOCUMENT_BYTES: ${WORKERS_IPFS_MAX_DOCUMENT_BYTES:-262144}
+      WORKERS_PARSE_IPFS_REQUEST_TIMEOUT_MS: ${WORKERS_PARSE_IPFS_REQUEST_TIMEOUT_MS:-15000}
+      WORKERS_PARSE_IPFS_GATEWAY_BASE_URL: ${WORKERS_PARSE_IPFS_GATEWAY_BASE_URL:-}
+      # Secret, passed by reference only; sent to the dedicated gateway alone.
+      WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN: ${WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN:-}
+      WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN_HEADER: ${WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN_HEADER:-x-pinata-gateway-token}
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
       SPOTIFY_MARKET: ${SPOTIFY_MARKET:-}

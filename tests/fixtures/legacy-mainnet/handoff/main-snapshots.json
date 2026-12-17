@@ -1,0 +1,1516 @@
+{
+	"recordedFrom": "46f6b05",
+	"note": "Outputs of the unmodified planners at the commit before L4, for the inputs in cases.json. classifiedAt is replaced by a placeholder.",
+	"defaultPreset": "default",
+	"enrichmentPresetSummary": {
+		"default": [
+			"opengraph",
+			"microdata",
+			"oembed",
+			"wikipedia",
+			"wikidata",
+			"github",
+			"letterboxd",
+			"product-listing",
+			"x-profile",
+			"npm",
+			"spotify",
+			"steam",
+			"openlibrary",
+			"apple-music",
+			"musicbrainz",
+			"tmdb",
+			"places",
+			"podcast-index",
+			"youtube",
+			"brand",
+			"favicon",
+			"coingecko",
+			"etherscan",
+			"crossref"
+		],
+		"company": ["opengraph", "brand", "favicon"],
+		"music": ["opengraph", "spotify", "musicbrainz", "apple-music"],
+		"crypto": ["etherscan", "coingecko"],
+		"academic": ["crossref", "wikipedia"],
+		"custom": [
+			"opengraph",
+			"microdata",
+			"oembed",
+			"wikipedia",
+			"wikidata",
+			"github",
+			"letterboxd",
+			"product-listing",
+			"x-profile",
+			"npm",
+			"spotify",
+			"steam",
+			"openlibrary",
+			"apple-music",
+			"musicbrainz",
+			"tmdb",
+			"places",
+			"podcast-index",
+			"youtube",
+			"brand",
+			"favicon",
+			"coingecko",
+			"etherscan",
+			"crossref"
+		]
+	},
+	"classificationPluginIds": [
+		"type-profiles",
+		"etherscan",
+		"isbn",
+		"int",
+		"plain-text",
+		"spotify",
+		"amazon",
+		"github",
+		"goodreads",
+		"letterboxd",
+		"places",
+		"npm",
+		"x",
+		"instagram",
+		"tiktok",
+		"youtube",
+		"wikipedia",
+		"wikidata",
+		"imdb",
+		"tmdb",
+		"openlibrary",
+		"steam",
+		"coingecko",
+		"coinmarketcap",
+		"etsy",
+		"shopify",
+		"default-url"
+	],
+	"targets": {
+		"image only": {
+			"selector": {
+				"url": "https://images.example/only.png",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://images.example/only.png",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://images.example/only.png",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://images.example/only.png",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://images.example/only.png",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "image",
+							"url": "https://images.example/only.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Image only",
+						"image": "https://images.example/only.png"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Image only",
+					"image": "https://images.example/only.png",
+					"url": "https://images.example/only.png"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Image only",
+					"url": "https://images.example/only.png"
+				}
+			}
+		},
+		"image and url": {
+			"selector": {
+				"url": "https://www.example.org/thing",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://www.example.org/thing",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://www.example.org/thing",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://www.example.org/thing",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://www.example.org/thing",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://www.example.org/thing"
+						},
+						{
+							"field": "image",
+							"url": "https://images.example/both.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Image and url",
+						"image": "https://images.example/both.png",
+						"url": "https://www.example.org/thing"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Image and url",
+					"image": "https://images.example/both.png",
+					"url": "https://www.example.org/thing"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Image and url",
+					"url": "https://www.example.org/thing"
+				}
+			}
+		},
+		"contentUrl, downloadUrl and sameAs": {
+			"selector": {
+				"url": "https://cdn.example/file.bin",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://cdn.example/file.bin",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://cdn.example/file.bin",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://cdn.example/file.bin",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://cdn.example/file.bin",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "contentUrl",
+							"url": "https://cdn.example/file.bin"
+						},
+						{
+							"field": "downloadUrl",
+							"url": "https://cdn.example/download.zip"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://en.wikipedia.org/wiki/Example"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://example.net/second"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Media links",
+						"contentUrl": "https://cdn.example/file.bin",
+						"downloadUrl": "https://cdn.example/download.zip",
+						"sameAs": [
+							"not a url",
+							42,
+							" https://en.wikipedia.org/wiki/Example ",
+							"https://example.net/second"
+						]
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Media links",
+					"contentUrl": "https://cdn.example/file.bin",
+					"downloadUrl": "https://cdn.example/download.zip",
+					"sameAs": [
+						"not a url",
+						42,
+						" https://en.wikipedia.org/wiki/Example ",
+						"https://example.net/second"
+					],
+					"url": "https://cdn.example/file.bin"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Media links",
+					"url": "https://cdn.example/file.bin"
+				}
+			}
+		},
+		"contentUrl and downloadUrl only": {
+			"selector": {
+				"url": "https://cdn.example/file.bin",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://cdn.example/file.bin",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://cdn.example/file.bin",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://cdn.example/file.bin",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://cdn.example/file.bin",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "contentUrl",
+							"url": "https://cdn.example/file.bin"
+						},
+						{
+							"field": "downloadUrl",
+							"url": "https://cdn.example/download.zip"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Media only",
+						"contentUrl": "https://cdn.example/file.bin",
+						"downloadUrl": "https://cdn.example/download.zip"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Media only",
+					"contentUrl": "https://cdn.example/file.bin",
+					"downloadUrl": "https://cdn.example/download.zip",
+					"url": "https://cdn.example/file.bin"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Media only",
+					"url": "https://cdn.example/file.bin"
+				}
+			}
+		},
+		"vocabulary url": {
+			"selector": {
+				"url": "https://schema.org/Thing",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Thing",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Thing",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Thing",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Thing",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Thing"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary url",
+						"url": "https://schema.org/Thing"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Vocabulary url",
+					"url": "https://schema.org/Thing"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Vocabulary url",
+					"url": "https://schema.org/Thing"
+				}
+			}
+		},
+		"vocabulary url beside a valid sameAs": {
+			"selector": {
+				"url": "https://schema.org/Thing",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Thing",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Thing",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Thing",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Thing",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Thing"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary url and sameAs",
+						"url": "https://schema.org/Thing",
+						"sameAs": "https://www.wikidata.org/wiki/Q42"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Vocabulary url and sameAs",
+					"url": "https://schema.org/Thing",
+					"sameAs": "https://www.wikidata.org/wiki/Q42"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Vocabulary url and sameAs",
+					"url": "https://schema.org/Thing"
+				}
+			}
+		},
+		"padded url is selected trimmed": {
+			"selector": {
+				"url": "https://padded.example/page",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://padded.example/page",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://padded.example/page",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://padded.example/page",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://padded.example/page",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "http://schema.org/",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://padded.example/page"
+						}
+					],
+					"data": {
+						"@context": "http://schema.org/",
+						"@type": "Thing",
+						"name": "Padded",
+						"url": "  https://padded.example/page  "
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "http://schema.org/",
+					"@type": "Thing",
+					"name": "Padded",
+					"url": "https://padded.example/page"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Padded",
+					"url": "https://padded.example/page"
+				}
+			}
+		},
+		"junk url falls through to sameAs": {
+			"selector": {
+				"url": "https://home.example/",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://home.example/",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://home.example/",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://home.example/",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://home.example/",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "homepage",
+							"url": "https://home.example/"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://schema.org/Person"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://same.example/x"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Junk url",
+						"url": "null",
+						"homepage": "https://home.example/",
+						"sameAs": ["https://schema.org/Person", "https://same.example/x"]
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Junk url",
+					"url": "https://home.example/",
+					"homepage": "https://home.example/",
+					"sameAs": ["https://schema.org/Person", "https://same.example/x"]
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Junk url",
+					"url": "https://home.example/"
+				}
+			}
+		},
+		"document without a schema.org context that has a contentUrl": {
+			"selector": {
+				"url": "https://cdn.example/other.bin",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://cdn.example/other.bin",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://cdn.example/other.bin",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://cdn.example/other.bin",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://cdn.example/other.bin",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://example.com/vocab",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "contentUrl",
+							"url": "https://cdn.example/other.bin"
+						}
+					],
+					"data": {
+						"@context": "https://example.com/vocab",
+						"@type": "Thing",
+						"name": "Other vocabulary",
+						"contentUrl": "https://cdn.example/other.bin",
+						"sameAs": "https://example.net/other"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://example.com/vocab",
+					"@type": "Thing",
+					"name": "Other vocabulary",
+					"contentUrl": "https://cdn.example/other.bin",
+					"sameAs": "https://example.net/other",
+					"url": "https://cdn.example/other.bin"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Other vocabulary",
+					"url": "https://cdn.example/other.bin"
+				}
+			}
+		}
+	},
+	"handoff": {
+		"ipfs document whose only link is a vocabulary url": {
+			"selector": {
+				"url": "https://schema.org/Person",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Person",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Person",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Person",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Person",
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Person"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary link",
+						"description": "Only links to a vocabulary term",
+						"url": "https://schema.org/Person"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Vocabulary link",
+					"description": "Only links to a vocabulary term",
+					"url": "https://schema.org/Person"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Vocabulary link",
+					"description": "Only links to a vocabulary term",
+					"url": "https://schema.org/Person"
+				}
+			},
+			"enrichmentPlanWithStoredTarget": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Person",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Person",
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Person"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary link",
+						"description": "Only links to a vocabulary term",
+						"url": "https://schema.org/Person"
+					}
+				}
+			}
+		},
+		"ipfs document whose only link is a vocabulary sameAs": {
+			"selector": {
+				"url": "https://schema.org/Organization",
+				"source": "structured_document_same_as"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Organization",
+					"targetSource": "structured_document_same_as"
+				},
+				"targetUrl": "https://schema.org/Organization",
+				"targetSource": "structured_document_same_as",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Organization",
+					"targetSource": "structured_document_same_as"
+				},
+				"targetUrl": "https://schema.org/Organization",
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "sameAs",
+							"url": "https://schema.org/Organization"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary sameAs",
+						"description": "Only same-as a vocabulary term",
+						"sameAs": ["https://schema.org/Organization"]
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Vocabulary sameAs",
+					"description": "Only same-as a vocabulary term",
+					"sameAs": ["https://schema.org/Organization"],
+					"url": "https://schema.org/Organization"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Vocabulary sameAs",
+					"description": "Only same-as a vocabulary term",
+					"url": "https://schema.org/Organization"
+				}
+			},
+			"enrichmentPlanWithStoredTarget": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Organization",
+					"targetSource": "structured_document_same_as"
+				},
+				"targetUrl": "https://schema.org/Organization",
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "sameAs",
+							"url": "https://schema.org/Organization"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Vocabulary sameAs",
+						"description": "Only same-as a vocabulary term",
+						"sameAs": ["https://schema.org/Organization"]
+					}
+				}
+			}
+		},
+		"url atom whose json response has only an image": {
+			"selector": {
+				"url": "https://images.example/avatar.png",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_url",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Person",
+					"category": "person",
+					"knownType": true,
+					"targetUrl": "https://images.example/avatar.png",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://images.example/avatar.png",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_url",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Person",
+					"category": "person",
+					"knownType": true,
+					"targetUrl": "https://images.example/avatar.png",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://images.example/avatar.png",
+				"structuredDocument": {
+					"source": "resolved_url",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Person",
+					"urlCandidates": [
+						{
+							"field": "image",
+							"url": "https://images.example/avatar.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Person",
+						"name": "Image Person",
+						"image": "https://images.example/avatar.png"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "person",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Person",
+					"name": "Image Person",
+					"image": "https://images.example/avatar.png",
+					"url": "https://images.example/avatar.png"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Image Person",
+					"url": "https://images.example/avatar.png"
+				}
+			},
+			"enrichmentPlanWithStoredTarget": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_url",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Person",
+					"category": "person",
+					"knownType": true,
+					"targetUrl": "https://images.example/avatar.png",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://images.example/avatar.png",
+				"structuredDocument": {
+					"source": "resolved_url",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Person",
+					"urlCandidates": [
+						{
+							"field": "image",
+							"url": "https://images.example/avatar.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Person",
+						"name": "Image Person",
+						"image": "https://images.example/avatar.png"
+					}
+				}
+			}
+		},
+		"vocabulary url and three sameAs entries": {
+			"selector": {
+				"url": "https://schema.org/Thing",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Thing",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Thing",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://schema.org/Thing",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://schema.org/Thing",
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://schema.org/Thing"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://schema.org/Person"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://first.example/a"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://second.example/b"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Three sameAs",
+						"url": "https://schema.org/Thing",
+						"sameAs": [
+							"https://schema.org/Person",
+							"https://first.example/a",
+							"https://second.example/b"
+						]
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Three sameAs",
+					"url": "https://schema.org/Thing",
+					"sameAs": [
+						"https://schema.org/Person",
+						"https://first.example/a",
+						"https://second.example/b"
+					]
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Three sameAs",
+					"url": "https://schema.org/Thing"
+				}
+			}
+		}
+	},
+	"parity": {
+		"resolved Thing with a Wikipedia url and no sameAs": {
+			"selector": {
+				"url": "https://en.wikipedia.org/wiki/Ada_Lovelace",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://en.wikipedia.org/wiki/Ada_Lovelace",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://en.wikipedia.org/wiki/Ada_Lovelace",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://en.wikipedia.org/wiki/Ada_Lovelace",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://en.wikipedia.org/wiki/Ada_Lovelace",
+				"structuredDocument": {
+					"source": "resolved_ipfs",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://schema.org",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://en.wikipedia.org/wiki/Ada_Lovelace"
+						},
+						{
+							"field": "image",
+							"url": "https://upload.example/ada.png"
+						}
+					],
+					"data": {
+						"@context": "https://schema.org",
+						"@type": "Thing",
+						"name": "Ada Lovelace",
+						"description": "Mathematician",
+						"image": "https://upload.example/ada.png",
+						"url": "https://en.wikipedia.org/wiki/Ada_Lovelace"
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://schema.org",
+					"@type": "Thing",
+					"name": "Ada Lovelace",
+					"description": "Mathematician",
+					"image": "https://upload.example/ada.png",
+					"url": "https://en.wikipedia.org/wiki/Ada_Lovelace"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Ada Lovelace",
+					"description": "Mathematician",
+					"url": "https://en.wikipedia.org/wiki/Ada_Lovelace"
+				}
+			}
+		},
+		"document without a schema.org context that has url and sameAs": {
+			"selector": {
+				"url": "https://example.org/home",
+				"source": "structured_document"
+			},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://example.org/home",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://example.org/home",
+				"targetSource": "structured_document",
+				"usesStructuredDocument": true
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "recognized",
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"schemaType": "Thing",
+					"category": "thing",
+					"knownType": true,
+					"targetUrl": "https://example.org/home",
+					"targetSource": "structured_document"
+				},
+				"targetUrl": "https://example.org/home",
+				"structuredDocument": {
+					"source": "inline_json",
+					"format": "jsonld",
+					"topLevelType": "object",
+					"context": "https://example.com/vocab",
+					"schemaType": "Thing",
+					"urlCandidates": [
+						{
+							"field": "url",
+							"url": "https://example.org/home"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://example.org/alt"
+						},
+						{
+							"field": "sameAs",
+							"url": "https://example.org/alt-2"
+						}
+					],
+					"data": {
+						"@context": "https://example.com/vocab",
+						"@type": "Thing",
+						"name": "Other vocabulary",
+						"url": "https://example.org/home",
+						"sameAs": ["https://example.org/alt", "https://example.org/alt-2"]
+					}
+				}
+			},
+			"classifiedInput": {
+				"atomType": "thing",
+				"jsonLd": {
+					"@context": "https://example.com/vocab",
+					"@type": "Thing",
+					"name": "Other vocabulary",
+					"url": "https://example.org/home",
+					"sameAs": ["https://example.org/alt", "https://example.org/alt-2"]
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"name": "Other vocabulary",
+					"url": "https://example.org/home"
+				}
+			}
+		},
+		"url atom with no structured document": {
+			"selector": {},
+			"classificationPlan": {
+				"classificationResult": {
+					"status": "not_applicable",
+					"source": "raw_input",
+					"targetUrl": "https://example.org/article/",
+					"targetSource": "remote_final_url"
+				},
+				"runtimeInput": "https://example.org/article/",
+				"targetUrl": "https://example.org/article/",
+				"targetSource": "remote_final_url",
+				"usesStructuredDocument": false
+			},
+			"enrichmentPlan": {
+				"classificationResult": {
+					"status": "not_applicable",
+					"source": "raw_input",
+					"targetUrl": "https://example.org/article/",
+					"targetSource": "remote_final_url"
+				},
+				"targetUrl": "https://example.org/article/"
+			},
+			"classifiedInput": {
+				"atomType": "unknown",
+				"jsonLd": {
+					"@context": "https://schema.org/",
+					"@type": "Thing",
+					"url": "https://example.org/article/"
+				},
+				"source": {
+					"classificationEngine": "backend/workers:kg-classification-result",
+					"classifiedAt": "<classifiedAt>"
+				},
+				"hints": {
+					"url": "https://example.org/article/"
+				}
+			}
+		}
+	},
+	"identityPlan": {
+		"plan": {
+			"classificationResult": {
+				"status": "recognized",
+				"source": "future-adapter",
+				"identity": {
+					"raw": "int:isbn:9780684832722",
+					"canonical": "int:isbn:9780684832722",
+					"scheme": "isbn",
+					"value": "9780684832722",
+					"anchorEligible": true,
+					"provenance": {
+						"producer": "adapter",
+						"version": "test"
+					}
+				},
+				"providerPlan": {
+					"status": "planned",
+					"targets": [
+						{
+							"provider": "openlibrary",
+							"capabilities": ["metadata"],
+							"identifierHints": [
+								{
+									"kind": "isbn",
+									"value": "9780684832722"
+								}
+							]
+						}
+					],
+					"provenance": {
+						"producer": "registry-adapter",
+						"version": "test"
+					}
+				}
+			},
+			"identity": {
+				"raw": "int:isbn:9780684832722",
+				"canonical": "int:isbn:9780684832722",
+				"scheme": "isbn",
+				"value": "9780684832722",
+				"anchorEligible": true,
+				"provenance": {
+					"producer": "adapter",
+					"version": "test"
+				}
+			},
+			"providerPlan": {
+				"status": "planned",
+				"targets": [
+					{
+						"provider": "openlibrary",
+						"capabilities": ["metadata"],
+						"identifierHints": [
+							{
+								"kind": "isbn",
+								"value": "9780684832722"
+							}
+						]
+					}
+				],
+				"provenance": {
+					"producer": "registry-adapter",
+					"version": "test"
+				}
+			}
+		},
+		"promotedFields": {
+			"dataResolved": {
+				"name": "The Sovereign Individual",
+				"description": "A book",
+				"image": "https://covers.example/sovereign.jpg",
+				"resolvedAtom": {
+					"title": "The Sovereign Individual",
+					"description": "A book",
+					"authors": ["James Dale Davidson", "William Rees-Mogg"],
+					"coverUrl": "https://covers.example/sovereign.jpg"
+				},
+				"resolution": {
+					"artifactType": "openlibrary",
+					"provider": "openlibrary",
+					"identity": "int:isbn:9780684832722",
+					"providerPlanProvenance": {
+						"producer": "registry-adapter",
+						"version": "test"
+					}
+				}
+			},
+			"searchText": "The Sovereign Individual A book James Dale Davidson William Rees-Mogg"
+		}
+	}
+}

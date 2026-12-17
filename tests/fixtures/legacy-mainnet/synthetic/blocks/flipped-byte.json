@@ -1,0 +1,7 @@
+{
+	"description": "The raw fixture block with the low bit of byte 10 flipped, paired with the original CID. Verification must reject it.",
+	"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+	"codec": "raw",
+	"flippedByteOffset": 10,
+	"blockBase64": "eyJAY29udGV4dCM6Imh0dHBzOi8vc2NoZW1hLm9yZy8iLCJAdHlwZSI6IlRoaW5nIiwibmFtZSI6IiAgQWRhICAiLCJkZXNjcmlwdGlvbiI6IiIsImltYWdlIjoibnVsbCIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYWRhIn0="
+}

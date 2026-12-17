@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { EnrichmentPluginContext } from '@0xintuition/atom-enrichment';
 import {
 	createMockArtifact,
@@ -10,6 +10,7 @@ import type { KgActionDb } from '@0xintuition/database-kg/actions';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { IidLadderAdapter } from '../../core/iid-ladder';
+import { normalizeLegacyDocument } from '../../core/legacy-document';
 import { registryFixture } from '../../core/testing/iid-fixtures';
 import { CircuitBreaker } from '../../shared/circuit-breaker';
 import { loadWorkerConfig } from '../../shared/config';
@@ -413,3 +414,192 @@ for (const partial of [false, true]) {
 		}
 	});
 }
+
+// --- FR-20 and FR-23 through the enrichment stage.
+const LEGACY_CID = 'bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm';
+const MARKER_DOCUMENT = { marker: 'stored before this enrichment' };
+const MARKER_SEARCH_TEXT = 'marker search text';
+const legacyDocument = {
+	'@context': 'https://schema.org',
+	'@type': 'Person',
+	name: '  Ada  ',
+	description: 'Mathematician',
+	image: '',
+	url: 'null',
+};
+
+/**
+ * The attestation rule ("Security and privacy"): the stored document is
+ * attested only when `parse_result.ipfs.status` is `resolved` and normalizing
+ * the parse result's structured document yields the stored `data_resolved`.
+ */
+function attested(stored: { parseResult?: unknown; dataResolved?: unknown }): boolean {
+	const parseResult = stored.parseResult as {
+		ipfs?: { status?: string };
+		structuredDocument?: { data?: unknown };
+	};
+	return (
+		parseResult.ipfs?.status === 'resolved' &&
+		Bun.deepEquals(
+			normalizeLegacyDocument(parseResult.structuredDocument?.data),
+			stored.dataResolved,
+			true
+		)
+	);
+}
+
+async function runEnrichmentOnce(
+	setup: (node: ReturnType<typeof harness>['node']) => void,
+	onEnrich: () => void = () => {}
+) {
+	const fixture = harness(false);
+	Object.assign(fixture.node, {
+		dataResolved: MARKER_DOCUMENT,
+		searchText: MARKER_SEARCH_TEXT,
+	});
+	setup(fixture.node);
+	const before = structuredClone(fixture.node);
+	const runtimeSpy = spyOn(runtimeModule, 'createEnrichmentRuntime').mockImplementation(
+		(options) => {
+			const runtime = createRuntime(options);
+			runtime.presetFactories.default = () => [
+				createMockPlugin({
+					id: 'wikipedia',
+					artifactTypes: ['wikipedia'],
+					enrich: async () => {
+						onEnrich();
+						return [
+							createMockArtifact({
+								artifact_type: 'wikipedia',
+								data: {
+									title: 'Provider title',
+									extract: 'Provider extract',
+									language: 'en',
+									pageUrl: 'https://en.wikipedia.org/wiki/Ada_Lovelace',
+								},
+							}),
+						];
+					},
+				}),
+			];
+			return runtime;
+		}
+	);
+	try {
+		await runKgEnrichmentWorker(fixture.input);
+	} finally {
+		runtimeSpy.mockRestore();
+		fixture.controller.abort();
+	}
+	const patch = fixture.completion() ?? {};
+	const stored = { ...before, ...patch } as typeof before & Record<string, unknown>;
+	return { before, patch, stored, inserted: fixture.inserted };
+}
+
+const ipfsNode =
+	(parseResult: Record<string, unknown>) => (node: ReturnType<typeof harness>['node']) => {
+		Object.assign(node, {
+			data: `ipfs://${LEGACY_CID}`,
+			parseResult: {
+				kind: 'ipfs',
+				normalizedInput: `ipfs://${LEGACY_CID}`,
+				identifiers: { cid: LEGACY_CID },
+				structuredDocument: {
+					source: 'resolved_ipfs',
+					format: 'jsonld',
+					topLevelType: 'object',
+					schemaType: 'Person',
+					urlCandidates: [],
+					data: legacyDocument,
+				},
+				...parseResult,
+			},
+			classificationResult: {
+				status: 'recognized',
+				source: 'resolved_ipfs',
+				schemaType: 'Person',
+				category: 'person',
+			},
+		});
+	};
+
+describe('AC-25: enrichment alone never promotes an unverified IPFS document', () => {
+	for (const [name, setup] of [
+		['a previous-shape parse result (no ipfs field)', ipfsNode({})],
+		[
+			'ipfs.status pending',
+			ipfsNode({ ipfs: { cid: LEGACY_CID, status: 'pending' }, revision: 4 }),
+		],
+		[
+			'a structured document of another source',
+			(node: ReturnType<typeof harness>['node']) => {
+				ipfsNode({ ipfs: { cid: LEGACY_CID, status: 'resolved' }, revision: 4 })(node);
+				(node.parseResult as { structuredDocument: { source: string } }).structuredDocument.source =
+					'resolved_url';
+			},
+		],
+	] as const) {
+		test(`${name}: completes with its artifact and leaves the promoted fields as stored`, async () => {
+			const { before, patch, stored, inserted } = await runEnrichmentOnce(setup);
+			expect(patch.enrichmentStatus).toBe('completed');
+			expect(inserted.length).toBeGreaterThan(0);
+			expect(patch).not.toHaveProperty('dataResolved');
+			expect(patch).not.toHaveProperty('searchText');
+			expect(patch).not.toHaveProperty('parseResult');
+			expect(JSON.stringify(stored.dataResolved)).toBe(JSON.stringify(MARKER_DOCUMENT));
+			expect(stored.searchText).toBe(MARKER_SEARCH_TEXT);
+			expect(stored.parseResult).toEqual(before.parseResult);
+			expect(attested(stored)).toBe(false);
+		});
+	}
+
+	test('after a verified parse, enrichment promotes the normalized document', async () => {
+		const { patch, stored } = await runEnrichmentOnce(
+			ipfsNode({ ipfs: { cid: LEGACY_CID, status: 'resolved' }, revision: 4 })
+		);
+		expect(patch.enrichmentStatus).toBe('completed');
+		expect((stored.dataResolved as Record<string, unknown>).name).toBe('Ada');
+		expect(stored.dataResolved).not.toHaveProperty('image');
+		expect(stored.dataResolved).not.toHaveProperty('url');
+		expect(stored.searchText).toBe('Ada Mathematician');
+		expect(attested(stored)).toBe(true);
+	});
+});
+
+test('AC-28: a schema.org term atom skips enrichment with no provider call and keeps its document', async () => {
+	const term = 'https://schema.org/keywords';
+	const definedTerm = {
+		'@context': 'https://schema.org',
+		'@type': 'DefinedTerm',
+		name: 'keywords',
+		termCode: 'keywords',
+		inDefinedTermSet: 'https://schema.org',
+		url: term,
+	};
+	let providerCalls = 0;
+	const { patch, stored, inserted } = await runEnrichmentOnce(
+		(node) => {
+			Object.assign(node, {
+				data: term,
+				dataResolved: definedTerm,
+				parseResult: { kind: 'url', normalizedInput: term, canonicalId: term },
+				classificationResult: {
+					status: 'recognized',
+					source: 'raw_input',
+					provider: 'legacy-vocabulary',
+					schemaType: 'DefinedTerm',
+					category: 'thing',
+					canonicalId: term,
+				},
+			});
+		},
+		() => {
+			providerCalls++;
+		}
+	);
+	expect(patch.enrichmentStatus).toBe('skipped');
+	expect(providerCalls).toBe(0);
+	expect(inserted).toEqual([]);
+	expect(patch).not.toHaveProperty('dataResolved');
+	expect(stored.dataResolved).toEqual(definedTerm);
+});

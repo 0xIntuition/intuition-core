@@ -12,7 +12,8 @@
 			"!**/routeTree.gen.ts",
 			"!apps/explorer/src/styles.css",
 			"!**/.output",
-			"!**/.nitro"
+			"!**/.nitro",
+			"!tests/fixtures/legacy-mainnet/corpus/corpus.json"
 		]
 	},
 	"vcs": {

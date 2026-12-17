@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { SQL } from 'drizzle-orm';
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 
 import { nodes } from './nodes';
@@ -29,5 +30,21 @@ describe('nodes IID schema runway', () => {
 		expect(sql).toContain("'http_uri'");
 		expect(sql).toContain("'ipfs_uri'");
 		expect(sql).toContain("'iid'");
+	});
+
+	test('indexes the canonical CID of unresolved IPFS atoms only', () => {
+		const config = getTableConfig(nodes);
+		const index = config.indexes.find(
+			(candidate) => candidate.config.name === 'idx_nodes_ipfs_unresolved_cid'
+		);
+		const dialect = new PgDialect();
+		const [expression] = index?.config.columns ?? [];
+		const expressionSql = expression instanceof SQL ? dialect.sqlToQuery(expression).sql : '';
+		const where = index?.config.where ? dialect.sqlToQuery(index.config.where).sql : '';
+
+		expect(index?.config.unique).toBe(false);
+		expect(expressionSql).toContain("->'identifiers'->>'cid'");
+		expect(where).toContain("= 'ipfs_uri'");
+		expect(where).toContain("->'ipfs'->>'status' IN ('pending', 'unavailable')");
 	});
 });
