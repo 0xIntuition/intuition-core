@@ -21,14 +21,15 @@ It indexes public testnet activity and exposes Explorer plus the query API.
 | First contract block | `9345311` |
 | End block | Unset; continue following the chain |
 
-The address is the testnet deployment exported by the pinned
-`@0xintuition/deployments@0.1.0-alpha.1` package. The
-[documentation page](https://www.docs.intuition.systems/docs/quick-start/deployments)
-still lists the older `0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91` deployment,
-which reverts on `getAtomUriConfig`. The selected deployment supports that call
-and reports a maximum of five URIs, each up to 700 bytes. Its chain ID, bytecode,
-and creation block were verified through RPC on 2026-11-02. This environment
-does not hold a signing key or deploy contracts.
+The selected deployment supports `getAtomUriConfig` and reports a maximum of
+five URIs, each up to 700 bytes. Its chain ID, bytecode, and creation block were
+verified through RPC on 2026-11-02. This environment does not hold a signing key
+or deploy contracts.
+
+This environment intentionally stays on that deployment. The canonical testnet
+MultiVault is `0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91` (first contract
+block 8092570), which was upgraded in place to v1.1.0 at block 9,969,963 on
+2026-12-15 and now also supports `getAtomUriConfig` with the same limits.
 
 Core currently indexes the seven MultiVault events listed in
 `crates/rindexer-ingestion/rindexer.yaml`. The other protocol contracts on
