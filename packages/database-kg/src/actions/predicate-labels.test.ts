@@ -129,3 +129,129 @@ describe('refinePredicateLabel', () => {
 		expect(queries).toHaveLength(1);
 	});
 });
+
+describe('compatible eligible selector probes', () => {
+	test('returns trimmed candidates through the original array API', async () => {
+		const { listPredicateRefinementCandidates } = await import('./predicate-labels');
+		const { db } = executingDb([{ id: ID, name: '  has type\t' }]);
+		expect(await listPredicateRefinementCandidates(db)).toEqual([{ id: ID, name: 'has type' }]);
+	});
+
+	test('a short predicate-probe deadline precedes an isolated adaptive recovery', async () => {
+		const { listPredicateRefinementCandidates } = await import('./predicate-labels');
+		const phases: string[] = [],
+			limits: unknown[] = [];
+		const db = {
+			execute: async (query: SQL) => {
+				const rendered = dialect.sqlToQuery(query),
+					text = rendered.sql.trim();
+				if (text.includes("current_setting('lock_timeout') AS lock"))
+					return [{ lock: '0', statement: '0', lock_ms: '0', statement_ms: '0' }];
+				if (text.startsWith('SELECT set_config')) {
+					limits.push(...rendered.params);
+					return [];
+				}
+				if (text.startsWith('SELECT p.id, n.name')) {
+					phases.push('predicate');
+					throw Object.assign(new Error('canceling statement due to statement timeout'), {
+						code: '57014',
+					});
+				}
+				phases.push('adaptive');
+				return [{ id: ID, name: 'has type' }];
+			},
+		} as unknown as KgActionDb;
+		expect(await listPredicateRefinementCandidates(db, { timeoutMs: 800 })).toEqual([
+			{ id: ID, name: 'has type' },
+		]);
+		expect(phases).toEqual(['predicate', 'adaptive']);
+		expect(limits).toContain('25ms');
+		expect(limits).toContain('500ms');
+	});
+});
+
+test('timed discovery plans only the short predicate-leading query when the small registry is empty', async () => {
+	const { listPredicateRefinementCandidates } = await import('./predicate-labels');
+	const discovered: string[] = [],
+		configured: unknown[] = [];
+	const db = {
+		execute: async (query: SQL) => {
+			const rendered = dialect.sqlToQuery(query),
+				text = rendered.sql.trim();
+			if (text.includes("current_setting('lock_timeout') AS lock"))
+				return [{ lock: '0', statement: '0', lock_ms: '0', statement_ms: '0' }];
+			if (text.startsWith('SELECT set_config')) {
+				configured.push(...rendered.params);
+				return [];
+			}
+			discovered.push(text);
+			return [];
+		},
+	} as unknown as KgActionDb;
+	expect(await listPredicateRefinementCandidates(db, { timeoutMs: 800 })).toEqual([]);
+	expect(discovered).toHaveLength(1);
+	expect(discovered[0]?.startsWith('SELECT p.id, n.name')).toBe(true);
+	expect(discovered.some((text) => text.includes('WITH lazy'))).toBe(false);
+	expect(configured).toContain('25ms');
+});
+
+test('each timed probe finishes its savepoint before the next plan and shares the total allowance', async () => {
+	const { listPredicateRefinementCandidates } = await import('./predicate-labels');
+	const events: string[] = [],
+		limits: string[] = [];
+	let predicateCalls = 0,
+		probeTimeouts = 0;
+	const db: any = {
+		transaction: async (run: (tx: KgActionDb) => Promise<unknown>) => {
+			events.push('begin');
+			try {
+				const result = await run(db);
+				events.push('commit');
+				return result;
+			} catch (e) {
+				events.push('rollback');
+				throw e;
+			}
+		},
+		execute: async (query: SQL) => {
+			const rendered = dialect.sqlToQuery(query),
+				text = rendered.sql.trim();
+			if (text.includes("current_setting('lock_timeout') AS lock"))
+				return [{ lock: '0', statement: '0', lock_ms: '0', statement_ms: '0' }];
+			if (text.startsWith('SELECT set_config')) {
+				const limit = rendered.params[0];
+				if (limit !== '0') limits.push(String(limit));
+				return [];
+			}
+			if (text.startsWith('SELECT p.id, n.name') && ++predicateCalls === 2) {
+				events.push('retry');
+				return [{ id: ID, name: 'has type' }];
+			}
+			events.push(text.startsWith('WITH lazy') ? 'adaptive' : 'short');
+			throw Object.assign(new Error('canceling statement due to statement timeout'), {
+				code: '57014',
+			});
+		},
+	};
+	expect(
+		await listPredicateRefinementCandidates(db, {
+			timeoutMs: 800,
+			onProbeTimeout: () => {
+				probeTimeouts += 1;
+			},
+		})
+	).toEqual([{ id: ID, name: 'has type' }]);
+	expect(events).toEqual([
+		'begin',
+		'short',
+		'rollback',
+		'begin',
+		'adaptive',
+		'rollback',
+		'begin',
+		'retry',
+		'commit',
+	]);
+	expect(limits).toEqual(['25ms', '500ms', '275ms']);
+	expect(probeTimeouts).toBe(2);
+});

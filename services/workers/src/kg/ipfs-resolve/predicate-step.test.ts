@@ -50,6 +50,12 @@ describe('predicate step (FR-27)', () => {
 			metrics,
 		});
 		expect(result).toEqual({
+			selectorTimeouts: 0,
+			selectorProbeTimeouts: 0,
+			recoveredProbeTimeouts: 0,
+			fallbackScanned: 0,
+			fallbackComplete: false,
+			yielded: false,
 			scanned: 1,
 			deferred: 0,
 			sweepComplete: true,
@@ -89,9 +95,9 @@ describe('predicate step (FR-27)', () => {
 		const seen: unknown[] = [];
 		const actions: KgIpfsResolveActions = {
 			...kg.actions,
-			listPredicateRefinementPage: async (db, input) => {
+			listPredicateRefinementCandidates: async (db, input) => {
 				seen.push(input);
-				return kg.actions.listPredicateRefinementPage(db, input);
+				return kg.actions.listPredicateRefinementCandidates(db, input);
 			},
 		};
 		await runPredicateRefinementStep({
@@ -101,7 +107,15 @@ describe('predicate step (FR-27)', () => {
 			database: database(),
 			logger: capture().logger,
 		});
-		expect(seen).toEqual([{ limit: 200, afterId: null, throughId: null, timeoutMs: 100 }]);
+		expect(seen).toEqual([
+			{
+				limit: 200,
+				afterId: null,
+				beforeId: null,
+				timeoutMs: 800,
+				onProbeTimeout: expect.any(Function),
+			},
+		]);
 	});
 
 	test('a slug conflict leaves the row lazy, is counted and not logged as refined', async () => {
@@ -154,10 +168,7 @@ describe('predicate step (FR-27)', () => {
 
 		const broken: KgIpfsResolveActions = {
 			...kg.actions,
-			listPredicateRefinementPage: async () => ({
-				rows: [{ id: HAS_TYPE, name: 'x' }],
-				throughId: HAS_TYPE,
-			}),
+			listPredicateRefinementCandidates: async () => [{ id: HAS_TYPE, name: 'x' }],
 			refinePredicateLabel: async () => {
 				throw new Error('connection reset');
 			},
@@ -209,10 +220,10 @@ describe('predicate cursor interruption and error semantics', () => {
 		const stop = new AbortController();
 		const actions = {
 			...kg.actions,
-			listPredicateRefinementPage: async (
-				...args: Parameters<KgIpfsResolveActions['listPredicateRefinementPage']>
+			listPredicateRefinementCandidates: async (
+				...args: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>
 			) => {
-				const page = await kg.actions.listPredicateRefinementPage(...args);
+				const page = await kg.actions.listPredicateRefinementCandidates(...args);
 				stop.abort();
 				return page;
 			},
@@ -242,7 +253,7 @@ describe('predicate cursor interruption and error semantics', () => {
 		).toMatchObject({ scanned: 1, refined: 1, sweepComplete: false });
 		expect(cursor.afterId).toBe(HAS_TYPE);
 		expect((await runPredicateRefinementStep(input)).refined).toBe(1);
-		expect(cursor).toEqual({ afterId: null, throughId: null });
+		expect(cursor).toEqual({ afterId: OTHER, throughId: null });
 	});
 
 	test('unexpected write and selector errors propagate without advancing past failed work', async () => {
@@ -266,7 +277,7 @@ describe('predicate cursor interruption and error semantics', () => {
 				...input,
 				actions: {
 					...kg.actions,
-					listPredicateRefinementPage: async () => {
+					listPredicateRefinementCandidates: async () => {
 						throw new Error('selector timeout');
 					},
 				},
@@ -309,5 +320,340 @@ describe('predicate cursor interruption and error semantics', () => {
 			sweepComplete: true,
 		});
 		expect((await runPredicateRefinementStep(input)).refined).toBe(1);
+	});
+});
+
+describe('prompt discovery rotation and bounded fallback', () => {
+	const timeout = () =>
+		Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+
+	test('wraps within the same tick, includes a behind-cursor name, and never writes an id twice', async () => {
+		const kg = createInMemoryIpfsResolveKg();
+		for (const id of [HAS_TYPE, OTHER]) {
+			kg.seedPredicate(id);
+			kg.seedIpfsNode(id, 'cid', { name: id === HAS_TYPE ? 'lower' : 'upper' });
+		}
+		const calls: string[] = [];
+		const ranges: unknown[] = [];
+		const actions = {
+			...kg.actions,
+			listPredicateRefinementCandidates: async (
+				...args: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>
+			) => {
+				ranges.push(args[1]);
+				return kg.actions.listPredicateRefinementCandidates(...args);
+			},
+			refinePredicateLabel: async (
+				...args: Parameters<KgIpfsResolveActions['refinePredicateLabel']>
+			) => {
+				calls.push(args[1].id);
+				return kg.actions.refinePredicateLabel(...args);
+			},
+		};
+		const cursor = { afterId: `0xa7${'0'.repeat(62)}`, throughId: null };
+		const result = await runPredicateRefinementStep({
+			db: kg.db,
+			actions,
+			database: database(),
+			logger: capture().logger,
+			cursor,
+		});
+		expect(result).toMatchObject({ refined: 2, scanned: 2, sweepComplete: true });
+		expect(calls).toEqual([OTHER, HAS_TYPE]);
+		expect(new Set(calls).size).toBe(calls.length);
+		expect(ranges).toEqual([
+			{
+				afterId: `0xa7${'0'.repeat(62)}`,
+				beforeId: null,
+				limit: 200,
+				timeoutMs: 800,
+				onProbeTimeout: expect.any(Function),
+			},
+			{
+				afterId: null,
+				beforeId: `0xa7${'0'.repeat(62)}`,
+				limit: 199,
+				timeoutMs: 800,
+				onProbeTimeout: expect.any(Function),
+			},
+		]);
+	});
+
+	test('repeated selector deadlines advance an independent fallback without opening the database circuit', async () => {
+		const kg = createInMemoryIpfsResolveKg();
+		for (let i = 1; i <= 401; i += 1) {
+			const id = `0x${i.toString(16).padStart(64, '0')}`;
+			kg.seedPredicate(id);
+			kg.seedIpfsNode(id, 'cid', { name: i === 401 ? 'target' : '\u00a0' });
+		}
+		const circuit = new CircuitBreaker({
+			name: 'database',
+			failureThreshold: 1,
+			resetAfterMs: 1000,
+		});
+		const cursor = {
+			afterId: OTHER,
+			throughId: null as string | null,
+			fallbackAfterId: null as string | null,
+		};
+		const actions = {
+			...kg.actions,
+			listPredicateRefinementCandidates: async () => {
+				throw timeout();
+			},
+		};
+		const results = [];
+		for (let i = 0; i < 3; i += 1)
+			results.push(
+				await runPredicateRefinementStep({
+					db: kg.db,
+					actions,
+					database: circuit,
+					logger: capture().logger,
+					cursor,
+				})
+			);
+		expect(results.map((r) => r.fallbackScanned)).toEqual([200, 200, 1]);
+		expect(results.map((r) => r.refined)).toEqual([0, 0, 1]);
+		expect(results.map((r) => r.selectorTimeouts)).toEqual([1, 1, 1]);
+		expect(results.at(-1)?.fallbackComplete).toBe(true);
+		expect(cursor).toEqual({ afterId: OTHER, throughId: null, fallbackAfterId: null });
+	});
+
+	test('fallback after a wrapped selector timeout deduplicates already handled ids within the shared 200 cap', async () => {
+		const kg = createInMemoryIpfsResolveKg();
+		kg.seedPredicate(HAS_TYPE);
+		kg.seedIpfsNode(HAS_TYPE, 'cid', { name: 'first' });
+		kg.seedPredicate(OTHER);
+		kg.seedIpfsNode(OTHER, 'cid', { name: 'second' });
+		let ranges = 0;
+		const writes: string[] = [];
+		const actions = {
+			...kg.actions,
+			listPredicateRefinementCandidates: async (
+				...args: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>
+			) => {
+				if (++ranges === 2) throw timeout();
+				return kg.actions.listPredicateRefinementCandidates(...args);
+			},
+			// Persistent conflicts keep rows eligible for the fallback; duplicate attempts must not occur.
+			refinePredicateLabel: async (
+				_db: Parameters<KgIpfsResolveActions['refinePredicateLabel']>[0],
+				row: Parameters<KgIpfsResolveActions['refinePredicateLabel']>[1]
+			) => {
+				writes.push(row.id);
+				return { outcome: 'slug_conflict' as const };
+			},
+		};
+		const result = await runPredicateRefinementStep({
+			db: kg.db,
+			actions,
+			database: database(),
+			logger: capture().logger,
+			cursor: { afterId: HAS_TYPE, throughId: null },
+		});
+		expect(result.selectorTimeouts).toBe(1);
+		expect(result.scanned).toBeLessThanOrEqual(200);
+		expect(writes).toEqual([OTHER, HAS_TYPE]);
+	});
+
+	test('caller-requested cancellation and unknown selector errors propagate without entering fallback', async () => {
+		for (const error of [
+			Object.assign(new Error('canceling statement due to user request'), { code: '57014' }),
+			new Error('connection lost'),
+		]) {
+			const kg = createInMemoryIpfsResolveKg();
+			let fallback = false;
+			const actions = {
+				...kg.actions,
+				listPredicateRefinementCandidates: async () => {
+					throw error;
+				},
+				listPredicateRefinementPage: async () => {
+					fallback = true;
+					return { rows: [], throughId: null };
+				},
+			};
+			const cursor = { afterId: HAS_TYPE, throughId: null };
+			await expect(
+				runPredicateRefinementStep({
+					db: kg.db,
+					actions,
+					database: database(),
+					logger: capture().logger,
+					cursor,
+				})
+			).rejects.toThrow(error.message);
+			expect(fallback).toBe(false);
+			expect(cursor).toEqual({ afterId: HAS_TYPE, throughId: null });
+		}
+	});
+});
+
+test('wrapped selector delay cannot consume the independently reserved fallback progress', async () => {
+	const kg = createInMemoryIpfsResolveKg();
+	for (const id of [HAS_TYPE, OTHER]) {
+		kg.seedPredicate(id);
+		kg.seedIpfsNode(id, 'cid', { name: id === HAS_TYPE ? 'lower' : 'upper' });
+	}
+	let clock = 0,
+		queries = 0;
+	const actions = {
+		...kg.actions,
+		listPredicateRefinementCandidates: async (
+			...args: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>
+		) => {
+			if (++queries === 2) {
+				clock = 2000;
+				throw Object.assign(new Error('canceling statement due to statement timeout'), {
+					code: '57014',
+				});
+			}
+			return kg.actions.listPredicateRefinementCandidates(...args);
+		},
+		refinePredicateLabel: async (
+			...args: Parameters<KgIpfsResolveActions['refinePredicateLabel']>
+		) => {
+			const r = await kg.actions.refinePredicateLabel(...args);
+			clock += 20;
+			return r;
+		},
+	};
+	const result = await runPredicateRefinementStep({
+		db: kg.db,
+		actions,
+		database: database(),
+		logger: capture().logger,
+		cursor: { afterId: HAS_TYPE, throughId: null },
+		now: () => clock,
+	});
+	expect(result).toMatchObject({ refined: 2, selectorTimeouts: 1, fallbackScanned: 2 });
+	expect(kg.predicates.get(HAS_TYPE)?.label).toBe('lower');
+});
+
+test('legacy stateless step callers retain prompt discovery for a sole sparse eligible row', async () => {
+	const kg = createInMemoryIpfsResolveKg();
+	for (let i = 1; i <= 311; i += 1) {
+		const id = `0x${i.toString(16).padStart(64, '0')}`;
+		kg.seedPredicate(id);
+		if (i === 311) kg.seedIpfsNode(id, 'cid', { name: 'visible' });
+	}
+	expect(
+		(
+			await runPredicateRefinementStep({
+				db: kg.db,
+				actions: kg.actions,
+				database: database(),
+				logger: capture().logger,
+			})
+		).refined
+	).toBe(1);
+});
+
+describe('payload-free deadline observability', () => {
+	test('repeated total no-progress timeouts emit a rate-limited aggregate without atom data', async () => {
+		const kg = createInMemoryIpfsResolveKg();
+		const { logger, entries } = capture();
+		let clock = 0;
+		const timeout = () =>
+			Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+		const actions = {
+			...kg.actions,
+			listPredicateRefinementCandidates: async (
+				_db: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>[0],
+				input: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>[1]
+			) => {
+				input?.onProbeTimeout?.();
+				throw timeout();
+			},
+			listPredicateRefinementPage: async () => {
+				throw timeout();
+			},
+		};
+		const input = {
+			db: kg.db,
+			actions,
+			database: database(),
+			logger,
+			cursor: { afterId: null, throughId: null },
+			now: () => clock,
+		};
+		expect(await runPredicateRefinementStep(input)).toMatchObject({
+			scanned: 0,
+			selectorTimeouts: 2,
+			selectorProbeTimeouts: 1,
+			recoveredProbeTimeouts: 0,
+		});
+		await runPredicateRefinementStep(input);
+		expect(entries).toHaveLength(1);
+		clock = 60_001;
+		await runPredicateRefinementStep(input);
+		expect(entries).toHaveLength(2);
+		expect(entries[1]?.context).toEqual({
+			outcome: 'deferred',
+			calls: 2,
+			selectorTimeouts: 4,
+			probeTimeouts: 2,
+			recoveredProbeTimeouts: 0,
+			noProgressCalls: 2,
+			fallbackScanned: 0,
+		});
+		expect(
+			entries.every(
+				(e) => e.level === 'warn' && e.message === 'kg predicate discovery deadline summary'
+			)
+		).toBe(true);
+	});
+
+	test('recovered probes are distinguishable and do not suppress the first total timeout warning', async () => {
+		const kg = createInMemoryIpfsResolveKg();
+		const { logger, entries } = capture();
+		const recovered = {
+			...kg.actions,
+			listPredicateRefinementCandidates: async (
+				_db: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>[0],
+				input: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>[1]
+			) => {
+				input?.onProbeTimeout?.();
+				return [];
+			},
+		};
+		const input = {
+			db: kg.db,
+			database: database(),
+			logger,
+			cursor: { afterId: null, throughId: null },
+			now: () => 0,
+		};
+		expect(await runPredicateRefinementStep({ ...input, actions: recovered })).toMatchObject({
+			selectorTimeouts: 0,
+			selectorProbeTimeouts: 1,
+			recoveredProbeTimeouts: 1,
+		});
+		const blocked = {
+			...recovered,
+			listPredicateRefinementPage: async () => {
+				throw Object.assign(new Error('canceling statement due to statement timeout'), {
+					code: '57014',
+				});
+			},
+			listPredicateRefinementCandidates: async () => {
+				throw Object.assign(new Error('canceling statement due to statement timeout'), {
+					code: '57014',
+				});
+			},
+		};
+		await runPredicateRefinementStep({ ...input, actions: blocked });
+		expect(entries).toHaveLength(2);
+		expect(entries[0]?.context).toMatchObject({
+			outcome: 'recovered',
+			recoveredProbeTimeouts: 1,
+			selectorTimeouts: 0,
+		});
+		expect(entries[1]?.context).toMatchObject({
+			outcome: 'deferred',
+			selectorTimeouts: 2,
+			noProgressCalls: 1,
+		});
 	});
 });

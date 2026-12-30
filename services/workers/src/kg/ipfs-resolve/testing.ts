@@ -254,6 +254,24 @@ export function createInMemoryIpfsResolveKg(
 			node.requeues.push({ reason: input.reason, cascade });
 			return { id: node.id };
 		}) as KgIpfsResolveActions['requeueNodeProcessingStage'],
+		async listPredicateRefinementCandidates(_db, input = {}) {
+			const baseline = new Set(input.baselineIds ?? baselineIds);
+			const rows = [...predicates.values()]
+				.filter(
+					(p) =>
+						p.id > (input.afterId ?? '') &&
+						(input.beforeId == null || p.id <= input.beforeId) &&
+						p.label === p.id &&
+						p.slug === p.id &&
+						!baseline.has(p.id) &&
+						Boolean(nodes.get(p.id)?.name?.trim())
+				)
+				.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+				.slice(0, input.limit ?? 200)
+				.map((p) => ({ id: p.id, name: nodes.get(p.id)!.name!.trim() }));
+			log('listPredicateRefinementCandidates', wallClock(), { selected: rows.length });
+			return rows;
+		},
 		async listPredicateRefinementPage(_db, input = {}) {
 			const limit = input.limit ?? 200;
 			const baseline = new Set(input.baselineIds ?? baselineIds);

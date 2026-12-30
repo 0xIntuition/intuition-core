@@ -120,7 +120,7 @@ function actionOrder(ctx: Ctx): string[] {
 			(action) =>
 				action === 'claimDueIpfsDocuments' ||
 				action === 'listIpfsRequeueCandidates' ||
-				action === 'listPredicateRefinementPage' ||
+				action === 'listPredicateRefinementCandidates' ||
 				action === 'countIpfsDocuments'
 		);
 }
@@ -142,7 +142,7 @@ describe('kg-ipfs-resolve tick (FR-14)', () => {
 		expect(actionOrder(ctx)).toEqual([
 			'claimDueIpfsDocuments',
 			'listIpfsRequeueCandidates',
-			'listPredicateRefinementPage',
+			'listPredicateRefinementCandidates',
 			'countIpfsDocuments',
 		]);
 		// The requeue step of the same tick sees the document the batch verified.
@@ -266,13 +266,13 @@ describe('batch size, throughput and the requeue limit (AC-44)', () => {
 		expect(actionOrder(ctx).filter((action) => action !== 'countIpfsDocuments')).toEqual([
 			'claimDueIpfsDocuments',
 			'listIpfsRequeueCandidates',
-			'listPredicateRefinementPage',
+			'listPredicateRefinementCandidates',
 			'claimDueIpfsDocuments',
 			'listIpfsRequeueCandidates',
-			'listPredicateRefinementPage',
+			'listPredicateRefinementCandidates',
 			'claimDueIpfsDocuments',
 			'listIpfsRequeueCandidates',
-			'listPredicateRefinementPage',
+			'listPredicateRefinementCandidates',
 		]);
 		const lastWrite = Math.max(
 			...ctx.kg.callsOf('storeResolvedIpfsDocument').map((call) => call.at)
@@ -579,16 +579,17 @@ describe('runAlongsideIpfsResolveLoop', () => {
 	});
 });
 
-test('predicate sweep survives tick boundaries and wraps after a finite upper bound', async () => {
+test('eligible cursor survives tick boundaries past persistent conflicts', async () => {
 	const ctx = setup({ WORKERS_IPFS_FETCH_ENABLED: 'false' });
 	for (let n = 1; n <= 401; n += 1) {
 		ctx.kg.seedPredicate(nodeId(n));
-		ctx.kg.seedIpfsNode(nodeId(n), 'cid', { name: n === 401 ? 'later' : '\u00a0' });
+		ctx.kg.seedIpfsNode(nodeId(n), 'cid', { name: n === 401 ? 'later' : 'taken' });
 	}
+	ctx.kg.seedPredicate('manual', { label: 'Manual', slug: 'taken-0000000000000000' });
 	const ticks = await runTicks(ctx, 4);
-	expect(ticks.map((entry) => entry.tick.predicates?.scanned)).toEqual([200, 200, 1, 200]);
+	expect(ticks.map((entry) => entry.tick.predicates?.scanned)).toEqual([200, 200, 200, 200]);
 	expect(ticks.map((entry) => entry.tick.predicates?.refined)).toEqual([0, 0, 1, 0]);
-	expect(ticks[2]?.tick.predicates?.sweepComplete).toBe(true);
+	expect(ticks[2]?.tick.predicates?.scanned).toBeLessThanOrEqual(200);
 	expect(ctx.kg.predicates.get(nodeId(401))?.label).toBe('later');
 	expect(ctx.transport.requests).toHaveLength(0);
 });

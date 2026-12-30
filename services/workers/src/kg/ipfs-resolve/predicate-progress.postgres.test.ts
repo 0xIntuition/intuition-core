@@ -81,7 +81,7 @@ describeWithKg('predicate forward progress on PostgreSQL', () => {
 });
 
 describeWithKg('predicate sweep lifecycle on PostgreSQL', () => {
-	test('captures a finite upper bound, wraps, and revisits a changed name behind its cursor', async () => {
+	test('timed-out eligible discovery retains an independent finite fallback sweep', async () => {
 		const kg = await createKgTestDatabase();
 		try {
 			const rows = Array.from({ length: 201 }, (_, i) => ({
@@ -92,16 +92,30 @@ describeWithKg('predicate sweep lifecycle on PostgreSQL', () => {
 			await kg.connection.db
 				.insert(predicates)
 				.values(rows.map(({ id }) => ({ id, label: id, slug: id })));
-			const cursor = { afterId: null as string | null, throughId: null as string | null };
+			const cursor = {
+				afterId: null as string | null,
+				throughId: null as string | null,
+				fallbackAfterId: null as string | null,
+			};
+			const { KG_IPFS_RESOLVE_ACTIONS } = await import('./actions');
+			const actions = {
+				...KG_IPFS_RESOLVE_ACTIONS,
+				listPredicateRefinementCandidates: async () => {
+					throw Object.assign(new Error('canceling statement due to statement timeout'), {
+						code: '57014',
+					});
+				},
+			};
 			const step = () =>
 				runPredicateRefinementStep({
+					actions,
 					db: kg.connection.db,
 					database,
 					logger,
 					cursor,
 					now: () => 0,
 				});
-			expect(await step()).toMatchObject({ scanned: 200, candidates: 0, sweepComplete: false });
+			expect(await step()).toMatchObject({ scanned: 200, candidates: 0, fallbackComplete: false });
 			expect(cursor.throughId).toBe(kgTestNodeId(201));
 			await kg.connection
 				.client`UPDATE kg.nodes SET data_resolved='{"name":"behind"}' WHERE id=${kgTestNodeId(1)}`;
@@ -111,10 +125,10 @@ describeWithKg('predicate sweep lifecycle on PostgreSQL', () => {
 			await kg.connection.db
 				.insert(predicates)
 				.values({ id: kgTestNodeId(202), label: kgTestNodeId(202), slug: kgTestNodeId(202) });
-			expect(await step()).toMatchObject({ scanned: 1, refined: 0, sweepComplete: true });
-			expect(cursor).toEqual({ afterId: null, throughId: null });
-			expect(await step()).toMatchObject({ scanned: 200, refined: 1, sweepComplete: false });
-			expect(await step()).toMatchObject({ scanned: 2, refined: 1, sweepComplete: true });
+			expect(await step()).toMatchObject({ scanned: 1, refined: 0, fallbackComplete: true });
+			expect(cursor).toEqual({ afterId: null, throughId: null, fallbackAfterId: null });
+			expect(await step()).toMatchObject({ scanned: 200, refined: 1, fallbackComplete: false });
+			expect(await step()).toMatchObject({ scanned: 2, refined: 1, fallbackComplete: true });
 			expect(
 				(await kg.connection.client`SELECT label FROM kg.predicates WHERE id=${kgTestNodeId(1)}`)[0]
 					?.label
@@ -146,8 +160,8 @@ describeWithKg('predicate sweep lifecycle on PostgreSQL', () => {
 			const before = await kg.connection
 				.client`SELECT * FROM kg.predicates WHERE id=${kgTestNodeId(1)}`;
 			const restarted = { afterId: null as string | null, throughId: null as string | null };
-			expect((await runPredicateRefinementStep({ ...input, cursor: restarted })).refined).toBe(0);
 			expect((await runPredicateRefinementStep({ ...input, cursor: restarted })).refined).toBe(1);
+			expect((await runPredicateRefinementStep({ ...input, cursor: restarted })).refined).toBe(0);
 			expect(
 				await kg.connection.client`SELECT * FROM kg.predicates WHERE id=${kgTestNodeId(1)}`
 			).toEqual(before);
@@ -206,7 +220,7 @@ describeWithKg('predicate guarded execution on PostgreSQL', () => {
 				cursor: { afterId: null, throughId: null },
 			};
 			expect(await runPredicateRefinementStep(input)).toMatchObject({
-				refused: 3,
+				refused: 0,
 				slugConflicts: 0,
 				refined: 2,
 				sweepComplete: true,
