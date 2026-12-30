@@ -254,6 +254,22 @@ With fetching off, cached documents keep serving and pending atoms stay
 pending. `WORKERS_IPFS_GATEWAYS` set to empty with no dedicated gateway has
 the same effect as `WORKERS_IPFS_FETCH_ENABLED=false`.
 
+Predicate refinement uses a process-local finite sweep of at most 200 raw rows
+per tick, rather than 200 eligible names. It keeps running with gateway fetching
+disabled. The unchanged default reconciliation cadence also applies to a full
+predicate page. Behind-cursor inserts/name changes wait for wrap; restart resets
+the cursor. The original FR-27/AC-32 first-tick requirement is not met in that
+case, and repeated early restarts can prevent later-row progress. See
+[the runbook](./run-your-own-node.md#predicate-sweep-behavior-and-open-first-tick-gap)
+for call bounds, separate refusal/conflict/deferred counts and rollout limits.
+
+The current step starts no new rows after a 1,000 ms work budget and opts into
+at most 100 ms transaction-local PostgreSQL lock/statement deadlines, respecting
+stricter caller settings and restoring them on success/rollback. These constants
+are not new environment settings. Server timers do not bound pool/network waits,
+large name processing or a hard shutdown time; in-flight queries are observed,
+not abandoned. No acceptance or audit waiver follows from these bounds.
+
 Metrics: `atom_workers_ipfs_fetch_total{gateway,outcome}`,
 `atom_workers_ipfs_cache_total{result}`,
 `atom_workers_ipfs_documents_total{outcome}`,

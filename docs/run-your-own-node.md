@@ -167,6 +167,80 @@ CHAIN_ID=1155
 MULTIVAULT_CONTRACT_ADDRESS=0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e
 ```
 
+### Candidate package and rollout checks
+
+The current local PR #40 candidate uses this coordinated frozen set:
+
+| Package | Exact version |
+| --- | --- |
+| `@0xintuition/pipeline-runtime` | `0.1.2-alpha.0` |
+| `@0xintuition/atom-enrichment` | `0.1.2-alpha.0` |
+| `@0xintuition/atom-parser` | `0.1.2-alpha.1` |
+| `@0xintuition/atom-classification` | `0.1.2-alpha.1` |
+| `@0xintuition/atom-runtime` | `0.1.2-alpha.1` |
+
+Keep every Core consumer and `bun.lock` aligned; atom-runtime and classification
+pin their companion prereleases exactly. Use `bun install --frozen-lockfile`,
+check one physical target graph, and run runtime contracts/conformance and the
+classifier/lifecycle/PostgreSQL regressions. The cancellation fix must leave
+fallback bounded, readiness healthy and the next job completing with no
+unhandled rejection; fatal handling remains strict. The supply-chain policy
+guard and audit are separate checks: current Zod `4.1.12` and ws `8.21.0`
+findings remain unresolved, and no risk waiver is supplied here.
+
+This candidate is not release acceptance. FR-27/AC-32 still require refinement
+on the first tick after an already-named node's predicate appears. The current
+raw-page sweep can miss that first tick behind its cursor, and frequent restarts
+can prevent tail progress; these remain open acceptance gaps. Deployment, live
+backfill and any acceptance change require their separate reviewed decision.
+
+Before any approved activation, export the registry as below, record atom IDs,
+V1/V2 resolved/search/identity fields, stage attempts/leases and cache counts,
+and retain a restorable database copy. Stop/drain old worker processes and verify
+they have exited before migrations/new workers; a stale process may still write
+old semantics while it owns a run. Run guards protect replaced runs, not a mixed
+worker-version rollout. Migration 0006 builds its nodes expression index
+non-concurrently in a transaction and takes ShareLock: it can wait on writers and
+block their writes through commit. Rehearse on populated representative data,
+measure wait and held-lock upper bounds separately, and arrange an approved
+writer pause/lock window. No synthetic timing establishes a production SLA.
+After activation, sample completions/readiness and terminal failures/leases
+separately, verify vocabulary is offline and V1/V2 reads remain compatible, and
+follow predicate progress through wrap rather than accepting only a first page.
+
+### Predicate sweep behavior and open first-tick gap
+
+The implementation handles at most 200 raw predicates per tick before
+eligibility filtering, including seeded, edited, unnamed and refused rows.
+JavaScript trim supplies consistent whitespace semantics, including tabs and
+NBSP. The resolve loop carries two process-local IDs (last handled and captured
+maximum) across ticks. Refusals, unique-slug conflicts and recognized row
+deadlines advance without changing those rows; they are retried after wrap.
+Only guarded lazy rows change `label`, `slug`, `updated_at`, and only successful
+refinements emit `kg predicate refined`. Returned refusal/conflict/deferred
+counts remain distinct; Prometheus currently exposes refined/conflict only.
+
+A finite high bound prevents continuous high-ID inserts holding a sweep open.
+Behind-cursor inserts/name changes wait until wrap, which does not meet the
+unchanged first-tick acceptance criterion. At full 200-row progress per call, N
+raw rows need ceil(N/200) calls per sweep (possibly an extra empty call after
+deletion). The default 10-second interval makes 500,000 rows about 6 h 57 min per
+uninterrupted sweep for the interval component alone; fetch/requeue/step
+work, backoff, budget yields and errors add delay. A full predicate page alone
+does not trigger an immediate retick. Restart resets the cursor and replays
+safely, but repeated early restarts can indefinitely delay later rows; there is
+no durable checkpoint or restart-independent liveness guarantee.
+
+A 1,000 ms monotonic step budget stops starting rows; transaction-local lock and
+statement deadlines are at most 100 ms or the smaller remaining/previous limit.
+Settings restore on success/rollback. Selector and unknown failures propagate;
+recognized row deadlines defer. Abort observes any in-flight write to completion
+and retains the unprocessed suffix. Pool waits, network stalls and scheduling
+remain outside the server timers, so this is not a hard end-to-end or shutdown
+SLA. The row/page limit also does not bound arbitrary stored-name bytes, Unicode
+processing allocations or physical work on bloated indexes. Outer-transaction
+callers must restore/discard their cursor if they roll back the whole step.
+
 ### Fresh node
 
 No operator action. Atoms parse immediately with their document `pending`,
@@ -191,8 +265,9 @@ psql postgresql://intuition:intuition@localhost:5432/intuition_kg
 \copy (SELECT id, slug, label, updated_at FROM kg.predicates ORDER BY id) TO 'predicates-before-refinement.csv' CSV HEADER
 ```
 
-The predicate step refines predicates whose atom already has a name on the
-first tick of the new worker, so the export has to precede the deployment.
+The predicate step can refine already-named lazy rows on the first tick of the
+new worker, so the export must precede deployment. FR-27/AC-32's general first-tick
+requirement remains unmet for behind-cursor inserts in the current candidate.
 It is the record of pre-change values that any later reversal needs.
 
 **Gateway for the backfill.** Use a keyed dedicated gateway, for example a
@@ -588,7 +663,14 @@ edit `.env`, then `docker compose up -d workers-parse`.
 
 #### Rollback
 
-Redeploy the previous version. The new table, index and parse-result fields
+Restore a known prior complete Core release and its entire frozen dependency
+graph, not a parser-only downgrade. The local rehearsal target is prior main
+`a402f880600f92969dc8fb013ca0f69fc9a02420`, with first-party atom packages
+`0.1.0` and protocol `4.0.0`; it restores the older cancellation defect and is
+not a demonstrated crash remedy. Stop/drain all new workers and verify exit
+before starting old ones. Keep the expanded schema and pre-refinement export;
+do not run down migrations. Rehearse with network inspection disabled on a
+populated disposable copy first. The new table, index and parse-result fields
 are inert for old code, and the row lock in the requeue action goes with the
 code.
 

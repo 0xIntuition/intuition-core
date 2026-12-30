@@ -2,9 +2,22 @@
 artifact: spec
 title: Read legacy schema.org atoms on mainnet by resolving, verifying and classifying their IPFS documents
 status: accepted
-revision: 13
+revision: 14
 ---
 # Spec: legacy-schema-org-atoms
+
+## Integration status (2026-12-30)
+
+The package set in FR-5 reconciles the published cancellation fix with Core's
+manifests and lockfile. Local integration evidence does not authorize a release.
+The original FR-27/AC-32 first-tick acceptance criterion remains in force.
+The current bounded-sweep candidate can miss that criterion for a row inserted
+behind its cursor; process restarts can also postpone tail coverage. Those are
+open acceptance gaps, not an approved change to the requirement. The behavior
+and limits below describe the candidate so reviewers can assess it without
+mistaking passing sweep tests for complete FR-27 acceptance. Historical design
+and decision tables retain their original version references; FR-5 is the
+current candidate package contract. Dependency audit findings remain unresolved.
 
 ## Problem
 
@@ -647,7 +660,7 @@ issues that "Boundary changes" requires before a lane starts.
     anything other than a string, or throws, the function returns
     `undefined`. `getScheme` is the only `@0xintuition/iid` export the
     function uses, and it is imported from the package root, inside the
-    `^0.1.0` range `atom-classification` already depends on. No private
+    `^0.1.1` range the candidate `atom-classification` depends on. No private
     subpath is imported and no IID release is needed. In `iid@0.1.0` the
     canonical value of an `eip155` account has its address lower-cased.
   - `refineSchemaTypeFromUrl(url)` returns one of `SocialMediaAccount`,
@@ -668,12 +681,32 @@ issues that "Boundary changes" requires before a lane starts.
     identifier set. The plugin takes precedence over `default-url`,
     `plain-text` and `etherscan` for inputs it matches and claims no other
     input.
-- FR-5 Both packages are released as `0.1.1`. Core bumps its exact pins of
-  `@0xintuition/atom-parser` (root, `services/workers`) and
-  `@0xintuition/atom-classification` (root, `services/workers`,
-  `services/atom-services`) to `0.1.1`. `bun.lock` resolves exactly one
-  version of each. No other dependency is added, and `atom-runtime` and
-  `atom-enrichment` stay at `0.1.0`.
+- FR-5 Core uses the following coordinated exact published package set across
+  the root and every consumer in `services/workers`, `services/atom-services`,
+  `packages/atom-rules-engine` and `packages/types`, wherever each is declared:
+
+  | Package | Exact version |
+  | --- | --- |
+  | `@0xintuition/pipeline-runtime` | `0.1.2-alpha.0` |
+  | `@0xintuition/atom-enrichment` | `0.1.2-alpha.0` |
+  | `@0xintuition/atom-parser` | `0.1.2-alpha.1` |
+  | `@0xintuition/atom-classification` | `0.1.2-alpha.1` |
+  | `@0xintuition/atom-runtime` | `0.1.2-alpha.1` |
+
+  `@0xintuition/iid` remains at the PR's `0.1.1`; it is not another upgrade.
+  The frozen Bun graph must resolve one physical copy of each target. Runtime
+  and classification pin their companion prereleases exactly. Compared with
+  PR head `dd836691fb720c2af2b97ccc99d65d3d6559130a`, only these five
+  package records change; no package is added or forced override introduced.
+  The published shared bounded-operation helper observes an operation's
+  fulfillment/rejection even if its signal has already aborted, preserves the
+  caller deadline and releases abort listeners. A stalled HTML body must settle
+  through bounded fallback with zero unhandled rejections, continued readiness
+  and completion of the next job. Core's fatal-error policy stays strict.
+  Exact pins and registry integrity do not establish source-build provenance
+  or waive advisories: Zod `4.1.12` and ws `8.21.0` remain unresolved in this
+  graph. Acceptance requires a separate remediation or explicit reviewed risk
+  disposition; this document supplies neither.
 
 ### Cache and parse (Core)
 
@@ -1365,6 +1398,49 @@ issues that "Boundary changes" requires before a lane starts.
   refinement wrote; the value it replaced is always the id. No statement,
   command or step in this change reverses a refinement.
 
+**FR-27 candidate behavior and unresolved acceptance gap.** The current selector
+pages at most 200 raw predicates before eligibility filtering, using an ordered
+materialized primary-key page and scalar primary-key name lookups. JavaScript
+`trim()` is the whitespace authority; spaces, tabs, NBSP and the rest of the
+ECMAScript trim set must agree with label validation. Non-lazy, seeded, edited,
+unnamed and refused rows also consume the raw page and advance the cursor.
+Refusal, slug conflict, unchanged and recognized database-deadline deferral are
+separate returned counts; the existing Prometheus counter exposes refined and
+slug-conflict outcomes only.
+
+The resolve-loop owner retains `{afterId, throughId}` across ticks, capturing a
+finite maximum ID per sweep. It advances only after handled rows, wraps after
+the captured population, and revisits behind-cursor inserts/name changes after
+wrap. A handled conflict or deferred lock does not monopolize subsequent pages.
+Unexpected selection/write errors propagate and do not skip failed work.
+Shutdown stops starting rows and observes in-flight writes to commit/rollback;
+the unprocessed suffix remains available. A process restart discards both
+scalars: guarded replay is idempotent, but repeated early restarts can prevent
+later rows being reached. A caller rolling back an outer transaction around a
+whole step must discard/restore its cursor too.
+
+These sweep semantics do **not** satisfy the unchanged AC-32 first-tick promise
+for arbitrary new rows behind the cursor. A durable checkpoint or scheduling
+change would need its own reviewed design; neither is silently assumed here.
+With a stable population of N raw predicates and full 200-row progress per call,
+a sweep takes ceil(N/200) calls, possibly one extra empty call after deletion.
+The unchanged default 10-second cadence implies about 6 h 57 min for 500,000
+rows for the interval component alone; fetch/requeue/step work, backoff,
+partial-budget yields, errors and restart replay add delay. A full predicate
+page alone does not trigger an immediate retick. This is a latency limitation,
+not evidence of production population or an approved first-tick exception.
+
+The step stops starting rows after a 1,000 ms monotonic work budget. Worker
+queries/updates opt into transaction-local statement/lock timeouts of at most
+100 ms (or smaller remaining budget/stricter caller settings); settings are
+restored on success or rollback. Recognized row deadlines defer until wrap;
+selector and unknown errors remain visible. These server deadlines do not bound
+pool acquisition, network stalls, scheduling or a hard end-to-end shutdown time.
+They do not cancel a query by abandoning its promise. The row limit bounds
+logical records/probes and cursor history, not arbitrary stored-name bytes,
+Unicode processing allocations or physical work on bloated indexes. No name-byte
+policy or new index/migration was introduced by this sweep change.
+
 ### API, metrics and docs (Core)
 
 - FR-28 With `API_ATOM_SEMANTIC_READS_ENABLED=true`: `display` treats a
@@ -1697,16 +1773,30 @@ issues that "Boundary changes" requires before a lane starts.
   returns namespace `eip155` and the string
   `getScheme('caip10').canonicalize` returns for the remainder, with the
   address lower-cased; given `caip10:garbage`, then it returns `undefined`.
+  The zero-request proof must fail closed for global fetch, DNS and the
+  parser's pinned Node HTTP(S) transport, not only a replaced global fetch.
   The matcher imports only published root exports of the pinned
-  `iid@0.1.0`; no private subpath or new IID release is required.
+  `iid@0.1.1`; no private subpath or additional IID upgrade is required.
 - AC-6 (FR-4) Given every URL in the fixture corpus, when
   `refineSchemaTypeFromUrl` runs, then each result is `undefined` or one of
   the nine listed types, and each row of the pattern table returns its
   type.
-- AC-7 (FR-4, FR-5) Given the Core lockfile after the pin bump, when it is
-  inspected, then exactly one version, `0.1.1`, is resolved for each of the
-  two packages, `@0xintuition/iid` still resolves to exactly `0.1.0`, no
-  new package name appears, and `bun run guard:supply-chain` passes.
+- AC-7 (FR-4, FR-5) A clean `bun install --frozen-lockfile` resolves the
+  exact FR-5 table in every consumer, one physical target graph including all
+  target-to-target resolutions, with `@0xintuition/iid@0.1.1` unchanged.
+  Compared with the pinned PR graph, no new package record appears and exactly
+  the five target records change. The supply-chain policy guard passes; the
+  dependency audit is reported separately and a red audit is not waived by a
+  passing policy guard. Registry tarballs match lockfile integrity and installed
+  bytes. On the installed Core graph, the stalled-body child regression fails
+  on the prior set and passes twice on Bun 1.3.11 Alpine with the real classifier
+  and unchanged lifecycle; Node controls cover late rejection, abort, healthy
+  response and header/body timeout. With disposable PostgreSQL the actual worker
+  completes bounded fallback in its original claim/run at attempt one, clears
+  its lease, remains ready and completes a subsequent healthy job. Expired
+  leases, retry attempts, stale-run rejection and terminal attempt reaping
+  retain their existing contracts.
+
 - AC-8 (FR-6) Given the migrations directory, when `db:generate` has run,
   then a new `0006_*.sql` creates the table, constraints and both indexes
   as specified, `0000` to `0005` are byte-identical to `main`, a `resolved`
@@ -2155,6 +2245,15 @@ issues that "Boundary changes" requires before a lane starts.
   than the start of the tick, and every other row, including the seeded
   row, the edited row and the row with a baseline id, is identical in
   every column, `updated_at` included.
+  Candidate validation must also exercise more than two pages of whitespace
+  refusals/conflicts, a finite sweep under new tail inserts, wrap, behind-cursor
+  naming/insertion, interruption during a committed write, unknown selector/write
+  errors, concurrent owners, lock/statement deadlines and restart replay. Passing
+  these sweep cases does not replace the first-tick assertion above. In the
+  current candidate, an already named node whose new predicate is behind the
+  active cursor can remain lazy on its first tick; that criterion remains **not
+  met**, and restart-independent progress is not established.
+
 - AC-33 (FR-28) Given the flag off and a fixed set of persisted rows that
   includes rows written by this change (`raw_type = 'ipfs_uri'`, a
   normalized `data_resolved`, a parse result with `ipfs` and `revision`),
@@ -2472,8 +2571,8 @@ issues that "Boundary changes" requires before a lane starts.
 | AC | How it is proven | By whom |
 |---|---|---|
 | AC-1, AC-2, AC-3, AC-4 | Unit tests in `atom-parser/__tests__` with the package's fixture transport. For the deadline clause of AC-2: a unit test with an injected clock (the test runner's fake timers) and a resolver whose promise the test holds and that never reads `ctx.signal`; the test advances the clock to one millisecond before the deadline and then to it, asserts the pending and settled states, the warning, `resolution` and `ctx.signal.aborted`, then resolves and, in a second case, rejects the held promise and asserts the returned value is unchanged and no unhandled rejection was raised; a third case leaves `ipfsRequestTimeoutMs` unset and advances to 8,000 ms. For the header clause of AC-4: a fixture-transport test that records the request headers each host receives and searches each result's `outcome`, `statusCode` and `reason`, every thrown or returned error and a captured logger for the sentinel. For its echo clause: the same transport answers the raw request with `Content-Type: application/vnd.ipld.raw` and a fixture block, and the test hashes the returned `bytes` against the fixture's CID; it then answers with the sentinel as `Content-Type`, as `Retry-After` and in a 401 body, and the test asserts that `headers` and `bytes` equal what the transport sent, compared as strings and as bytes, and that the diagnostics, errors and log entries hold no sentinel | Packages engineer |
-| AC-5, AC-6 | Unit tests in `atom-classification` with a failing transport. For the import clause of AC-5: a test that reads the plugin's source files and asserts that every `@0xintuition/iid` import specifier is the package root, plus the package's own typecheck and build against `iid@0.1.0` | Packages engineer |
-| AC-7 | `bun run guard:supply-chain` and a lockfile assertion in `tests/atom-runtime-packages.test.ts`, which also asserts the single `@0xintuition/iid@0.1.0` resolution | Workers engineer |
+| AC-5, AC-6 | Unit tests in `atom-classification` with a failing transport. For the import clause of AC-5: a test that reads the plugin's source files and asserts that every `@0xintuition/iid` import specifier is the package root, plus the package's own typecheck and build against `iid@0.1.1` | Packages engineer |
+| AC-7 | `bun run guard:supply-chain` and a lockfile assertion in `tests/atom-runtime-packages.test.ts`, which also asserts the unchanged `@0xintuition/iid@0.1.1` resolution and coherent FR-5 target graph | Workers engineer |
 | AC-8 | Capturing-fake action tests; a database test that skips without `DATABASE_KG_URL`; `git diff` on `drizzle/` | Database engineer; reviewer |
 | AC-9 | Worker unit tests with a fake database and a mock gateway, including the captured `parseAtom` options; `tests/ipfs-gateway-secrecy.test.ts`, which feeds the worker's persisted parse result through both `exposeAtomDetailView` mappings and searches the serialized output for the synthetic credential and the configured URL; two worker unit tests for the seeded legacy atoms (no cache row; verified non-JSON block), each asserting the preserved `data_resolved`, the recorded `ipfs.status` and the result of the attestation rule | Workers engineer; API engineer reviews the mapping case |
 | AC-10, AC-11, AC-12 | Worker unit tests with a fake database and a mock gateway. For the skip clause of AC-11: the uncached atom is run through classification and enrichment with a recording transport that fails every request, and the test asserts classification `completed`, enrichment `skipped`, zero requests during the enrichment stage and zero stored artifacts. For the deadline clause of AC-10: a parse worker test with a fake database whose cache read returns a promise the test holds, an injected clock and a small configured `ipfsRequestTimeoutMs`; it advances the clock to the deadline, asserts the claim took the worker's database-error path and that the fake recorded no completion and no write to `kg.ipfs_documents`, then settles the held read with a mismatching `resolved` row and asserts that still no write was recorded | Workers engineer |
@@ -3197,7 +3296,7 @@ AC-26 handoff test would fail if a later version read another.
 
 ### Upstream exports
 
-- `@0xintuition/atom-parser@0.1.1`: `ParseOptions.ipfsResolver`, the
+- `@0xintuition/atom-parser@0.1.2-alpha.1`: `ParseOptions.ipfsResolver`, the
   optional `ParseResult.resolution`, the warning code `IPFS_UNRESOLVED`,
   the `./ipfs` entry with `decodeIpfsCid`, and `fetchRemoteBytes` from
   `./remote` with `headers` and `signal` options. An `oversized` result
@@ -3212,11 +3311,11 @@ AC-26 handoff test would fail if a later version read another.
   effective `ipfsRequestTimeoutMs` (FR-1). The deadline adds no option
   and no output field: its result is the existing `resolver_error`
   reason.
-- `@0xintuition/atom-classification@0.1.1`: `matchSchemaOrgTerm`,
+- `@0xintuition/atom-classification@0.1.2-alpha.1`: `matchSchemaOrgTerm`,
   `matchCaip10Atom`, `refineSchemaTypeFromUrl` and
   `createLegacyVocabularyPlugin`.
 - `@0xintuition/iid` is not changed or released. `matchCaip10Atom` calls
-  `getScheme`, which `iid@0.1.0` already exports from its root; the
+  `getScheme`, which pinned `iid@0.1.1` exports from its root; the
   package's private `canonicalizeCaip10` is not imported.
 
 ### Compose substitutions
@@ -3612,7 +3711,7 @@ rows.
 
 | Surface | What changes for atoms already indexed | How it is applied | What a rollback does |
 |---|---|---|---|
-| Parser output shape, upstream | `ParseResult` gains the optional `resolution` field and the warning code `IPFS_UNRESOLVED`, emitted only when `ipfsResolver` is set. Output with the option unset is identical to 0.1.0. | The `atom-parser@0.1.1` pin | Pin `0.1.0`. Nothing stored depends on the package version. |
+| Parser output shape, upstream | `ParseResult` gains the optional `resolution` field and the warning code `IPFS_UNRESOLVED`, emitted only when `ipfsResolver` is set. Output with the option unset is identical to 0.1.0. | The coordinated FR-5 package set | Restore a known previous complete Core release and its full lockfile; a parser-only downgrade leaves the runtime's pinned parser/classification graph in place. Stored promotions follow the rows below. |
 | Parser output shape, persisted | `parse_result` gains the optional `revision` and `ipfs` fields and loses `hints.gatewayUrl` for IPFS atoms. For IPFS atoms the persisted structured document goes from absent to the resolved document (source `resolved_ipfs`). schema.org term atoms are parsed with `remoteFetch: false`, so their remote inspection is absent. | Re-parse | A requeue clears `parse_result`, and a re-parse on the previous version rewrites it in the old shape. This reverses the stage result only, not the promoted values in the `data_resolved` and `raw_type` rows. With a dedicated gateway configured, the previous version writes `hints.gatewayUrl` again. |
 | Classification output | `https://schema.org/<term>` atoms go from `WebSite` to `DefinedTerm` (6 atoms, 59,788 triples as predicates for the top two). `caip10:eip155:` atoms go from `Thing` to `EthereumAccount` (5,007). `Thing` documents whose target matches a pattern take that type (an estimated 4% of those with a URL) and record `refinement`. No slug is added. | Re-classification when `kg-requeue-stale-parse` requeues the atom | Removing the plugin from the override list and requeueing rewrites `classification_type` and the classification result. The `DefinedTerm` document already promoted for a term atom stays; see the `data_resolved` row. |
 | Predicate registry: `kg.predicates.slug` and `label` | Lazy rows whose atom has a name go from `slug = label = id` to a name-derived label and an id-suffixed slug. Seeded and edited rows are untouched. The lazy `slug = id` value is treated as a placeholder, not a predicate key. | The predicate step | Predicate refinement is retained on code rollback. Do not infer ownership from a slug suffix. Any later reversal must use recorded pre-change values and compare-and-set guards against the exact values written by refinement; rows edited afterward are preserved. The records are the `kg predicate refined` log entries (FR-27) and the export the runbook takes before the predicate step first runs. |
@@ -3696,11 +3795,12 @@ for whether one is set; an operator sees a rejected key as status 401 or
   Reason: the cache, retry and ownership state (D2) and the lookup that
   requeues atoms. Committed migrations `0000` to `0005` are not edited.
 - **Dependency manifests and lockfile.** Root `package.json`,
-  `services/workers/package.json` and `services/atom-services/package.json`:
-  exact pins of `@0xintuition/atom-parser` and
-  `@0xintuition/atom-classification` move from `0.1.0` to `0.1.1`, in the
-  manifests that already list them. `bun.lock` changes accordingly.
-  Reason: FR-1 to FR-4. No third-party package is added.
+  `services/workers/package.json`, `services/atom-services/package.json`,
+  `packages/atom-rules-engine/package.json` and `packages/types/package.json`
+  use the coordinated exact FR-5 table wherever declared, together with
+  `bun.lock`. Only the five target package records change from pinned PR
+  dd83669; no forced overrides or new third-party package are introduced.
+  The existing dependency audit remains a separate unresolved acceptance risk.
 - **Root `package.json` scripts.** `test:conformance` gains the two new
   suite paths and `tests/ipfs-gateway-secrecy.test.ts`. Reason: the suite
   list is explicit, and AC-9 needs a test that imports both the worker's
@@ -3994,11 +4094,17 @@ The reference manifest holds public atom ids only.
 opened and their scope agreed. Defaults in the open questions table keep
 this document complete; they are not that agreement.
 
-**Order.** The two upstream packages are released first, in either order,
-as one release train. Core lanes merge in dependency order. L5 and L8
-depend on L4. L4 and L5 form one deployment unit: no supported deployment
-contains L4 without L5, and their combined behavior is verified before
-deployment. Other lanes deploy after their listed prerequisites.
+**Order.** The five FR-5 packages form one coordinated release unit. The
+published release plan orders pipeline-runtime, parser, enrichment,
+classification, then atom-runtime so exact companion prereleases are available
+before their consumers. Core installs that full set and frozen lock together;
+no parser-only substitution is supported. L4 and L5 remain one deployment unit.
+Before activation, stop/drain all old parse/classification/enrichment processes
+and confirm they have exited; changing desired replicas/configuration alone
+does not prove no stale worker can still complete a claim. Existing run guards
+reject a replaced run, but an old process that still owns its run can write old
+semantics. Apply the ordered migration before new workers start; retain the
+expanded schema on code rollback.
 
 The deployment unit is needed because L4 normalizes any structured
 document at parse completion (FR-20) while only L5 replaces the parser's
@@ -4032,8 +4138,10 @@ then an atom shows its CID, as it does today.
 
 Before deploying, export the predicate registry and keep the file:
 `\copy (SELECT id, slug, label, updated_at FROM kg.predicates ORDER BY id) TO 'predicates-before-refinement.csv' CSV HEADER`.
-The predicate step refines predicates whose atom already has a name on the
-first tick of the new worker, so the export has to precede the deployment.
+The predicate step can refine already-named lazy rows on its first tick, so
+this export must precede deployment. This precaution does not assert that the
+candidate satisfies AC-32 for every behind-cursor insertion; that gap remains
+open under the unchanged first-tick requirement.
 It is the record of pre-change values that any later reversal needs.
 
 **Gateway for the backfill.** The runbook recommends a keyed dedicated
@@ -4285,7 +4393,27 @@ active; whole-node egress isolation requires network-level enforcement.
 A rate or gateway change takes the same step as the off switch: edit the
 operator's `.env`, then `docker compose up -d workers-parse`.
 
-**Rollback.** Redeploy the previous version. The new table, index and
+**Migration and rollback gate.** Preserve a pre-refinement registry export
+before any new worker starts, including when IPFS fetching is disabled. Migration
+0006 creates a new cache table, its pending index, and a non-concurrent expression
+index on existing `kg.nodes`. Drizzle applies it in a transaction: the nodes index
+acquires ShareLock, can wait behind writers and blocks conflicting writes until
+commit. Its duration depends on table size/contention; a 200-row predicate page
+limit has no bearing on this DDL. Rehearse on a populated representative copy,
+record writer-wait and held-lock upper bounds separately, and plan an approved
+writer pause/lock window. Do not treat a small synthetic measurement or successful
+empty-table migration as an online production-lock guarantee. Confirm migrations
+0000–0005 remain ordered/unchanged and 0006 is pending exactly once. No down
+migration or blanket predicate/data reset is part of rollback.
+
+**Rollback.** Redeploy a known previous complete Core release with its entire
+frozen package graph, not only an older parser. The local rehearsal target is
+`a402f880600f92969dc8fb013ca0f69fc9a02420` (prior main, first-party atom packages
+`0.1.0` and protocol `4.0.0`). That target restores the older cancellation defect
+and is not a demonstrated crash remedy. Stop/drain every new worker before
+starting the old release; stale-worker overlap is unsupported. Rehearse with
+network inspection disabled on disposable data first; retain the pre-change
+export, promoted values and expanded schema. The new table, index and
 parse-result fields are inert for old code, and the row lock in the
 requeue action goes with the code. Redeployment stops the new code but
 does not restore previously promoted data. Re-parsing on the previous
@@ -4314,7 +4442,7 @@ rolls back removes `WORKERS_PARSE_IPFS_GATEWAY_BASE_URL` for that reason.
 The token was never stored, so a rollback leaves nothing to scrub.
 
 **Irreversible.** The migration is append-only and is not rolled back. The
-`0.1.1` package versions cannot be unpublished; both are additive. Within
+FR-5 package artifacts are immutable; rollbacks select a complete prior release. Within
 this change, promoted documents on IPFS and schema.org term atoms,
 promoted raw types and refined predicate labels and slugs are also
 one-way: no command or statement here undoes them.
@@ -4338,7 +4466,7 @@ also depends on the agreed issue scope described under "Boundary changes".
   `Retry-After` an `oversized` result keeps and the rule that a request
   header reaches the requested URL only and is copied into no
   diagnostic, error or log entry, while the response's headers and bytes
-  are returned as received, released as `0.1.1` (FR-5).
+  are returned as received, released in the coordinated FR-5 set.
 - **Acceptance criteria:** AC-1, AC-2, AC-3, AC-4.
 - **Out of scope:** changing `URL_CANDIDATE_FIELDS`, non-2xx handling for
   URL atoms, any change to output when the option is unset.
@@ -4360,7 +4488,7 @@ also depends on the agreed issue scope described under "Boundary changes".
   and Core can refine a `Thing` from its URL without a request.
 - **Context:** these inputs fall to `default-url` and `plain-text` today,
   and URL classification fetches the target.
-- **Deliverable:** FR-4, released as `0.1.1` (FR-5).
+- **Deliverable:** FR-4, released in the coordinated FR-5 set.
 - **Acceptance criteria:** AC-5, AC-6.
 - **Out of scope:** new slugs, an account type for other namespaces, the
   CAIP-19 hint, adding the plugin to the `atom-runtime` preset, any
