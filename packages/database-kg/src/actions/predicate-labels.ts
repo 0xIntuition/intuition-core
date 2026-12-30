@@ -23,7 +23,111 @@ export const PREDICATE_LABEL_MAX_LENGTH = 200;
 export const BASELINE_PREDICATE_IDS: readonly string[] = BASELINE_PREDICATES.map((p) => p.id);
 
 /** A bounded sweep uses constant process-local state; restart safely starts a new sweep. */
-export type PredicateRefinementCursor = { afterId: string | null; throughId: string | null };
+export type PredicateRefinementCursor = {
+	/** Last handled eligible id; used for same-tick circular discovery. */
+	afterId: string | null;
+	/** Independent fallback sweep state; never reset by an eligible selector timeout. */
+	throughId: string | null;
+	fallbackAfterId?: string | null;
+};
+export type PredicateRefinementCandidate = { id: string; name: string };
+
+// ECMAScript WhiteSpace + LineTerminator code points, exactly String.trim().
+// PostgreSQL's default btrim handles only U+0020; POSIX [:space:] is also different.
+const PREDICATE_NAME_TRIM_CHARACTERS =
+	'\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+/**
+ * Prompt eligible discovery, independent of raw position, version and promotion
+ * writer. A small lazy lookahead chooses sparse-predicate or sparse-name discovery.
+ * The scalar indexed predicate probe prevents an unnamed raw predicate
+ * prefix from forcing one node lookup per predicate. This filtered selector can
+ * still scan broadly; workers opt into a strict server deadline and fall back.
+ * Default array/trimmed-name contract is retained for existing action callers.
+ */
+export async function listPredicateRefinementCandidates(
+	db: KgActionDb,
+	input: {
+		limit?: number;
+		baselineIds?: readonly string[];
+		afterId?: string | null;
+		beforeId?: string | null;
+		timeoutMs?: number;
+		signal?: AbortSignal;
+	} = {}
+): Promise<PredicateRefinementCandidate[]> {
+	const limit = input.limit ?? PREDICATE_REFINEMENT_BATCH;
+	if (!Number.isInteger(limit) || limit < 1 || limit > PREDICATE_REFINEMENT_BATCH) {
+		throw invalidInput(`limit must be an integer from 1 to ${PREDICATE_REFINEMENT_BATCH}.`);
+	}
+	assertTimeout(input.timeoutMs);
+	const baselineIds = [...(input.baselineIds ?? BASELINE_PREDICATE_IDS)];
+	const predicatesFirst = (tx: KgActionDb) =>
+		tx.execute<{ id: string; name: string }>(sql`
+		SELECT p.id, n.name FROM kg.predicates p
+		JOIN LATERAL (
+			SELECT n.data_resolved->>'name' AS name FROM kg.nodes n
+			WHERE n.id = p.id AND jsonb_typeof(n.data_resolved->'name') = 'string'
+			  AND btrim(n.data_resolved->>'name', ${PREDICATE_NAME_TRIM_CHARACTERS}) <> '' OFFSET 0
+		) n ON true
+		WHERE p.label = p.id AND p.slug = p.id
+		  AND p.id > coalesce(${input.afterId ?? null}::text, '')
+		  AND (${input.beforeId ?? null}::text IS NULL OR p.id <= ${input.beforeId ?? null}::text)
+		  AND p.id <> ALL (${sql.param(baselineIds)}::text[])
+		ORDER BY p.id LIMIT ${limit}`);
+	const adaptive = (tx: KgActionDb) =>
+		tx.execute<{ id: string; name: string }>(sql`
+		WITH lazy AS MATERIALIZED (
+			SELECT p.id FROM kg.predicates p
+			WHERE p.label = p.id AND p.slug = p.id
+			  AND p.id > coalesce(${input.afterId ?? null}::text, '')
+			  AND (${input.beforeId ?? null}::text IS NULL OR p.id <= ${input.beforeId ?? null}::text)
+			  AND p.id <> ALL (${sql.param(baselineIds)}::text[])
+			LIMIT ${PREDICATE_REFINEMENT_BATCH + 1}
+		), size AS MATERIALIZED (SELECT count(*) AS count FROM lazy),
+		small AS MATERIALIZED (
+			SELECT l.id, (SELECT CASE WHEN jsonb_typeof(n.data_resolved->'name') = 'string'
+				AND btrim(n.data_resolved->>'name', ${PREDICATE_NAME_TRIM_CHARACTERS}) <> ''
+				THEN n.data_resolved->>'name' END FROM kg.nodes n WHERE n.id = l.id) AS name
+			FROM lazy l WHERE (SELECT count FROM size) <= ${PREDICATE_REFINEMENT_BATCH}
+		), eligible AS (
+			SELECT id, name FROM small WHERE name IS NOT NULL
+			UNION ALL
+			(SELECT n.id, n.data_resolved->>'name' AS name FROM kg.nodes n
+			 WHERE (SELECT count FROM size) > ${PREDICATE_REFINEMENT_BATCH}
+			   AND n.id > coalesce(${input.afterId ?? null}::text, '')
+			   AND (${input.beforeId ?? null}::text IS NULL OR n.id <= ${input.beforeId ?? null}::text)
+			   AND n.id <> ALL (${sql.param(baselineIds)}::text[])
+			   AND jsonb_typeof(n.data_resolved->'name') = 'string'
+			   AND btrim(n.data_resolved->>'name', ${PREDICATE_NAME_TRIM_CHARACTERS}) <> ''
+			   AND (SELECT p.label = p.id AND p.slug = p.id FROM kg.predicates p WHERE p.id = n.id) IS TRUE
+			 ORDER BY n.id LIMIT ${limit})
+		)
+		SELECT id, name FROM eligible ORDER BY id LIMIT ${limit}`);
+	// Sparse lazy predicates and sparse names need opposite join directions.
+	// Give adaptive discovery at most 500ms, then use the remaining SQL
+	// budget for a predicate-leading probe if its plan proved expensive. Each timeout rolls back its own
+	// transaction/savepoint before the next probe; pool waits consume neither.
+	let rows: { id: string; name: string }[];
+	if (input.timeoutMs === undefined) rows = [...(await predicatesFirst(db))];
+	else {
+		const firstBudget = Math.min(500, input.timeoutMs);
+		try {
+			rows = [
+				...(await inKgTransaction(db, (tx) => withPredicateTimeout(tx, firstBudget, adaptive))),
+			];
+		} catch (error) {
+			if (!isPredicateRefinementTimeout(error) || input.timeoutMs <= firstBudget) throw error;
+			if (input.signal?.aborted) return [];
+			rows = [
+				...(await inKgTransaction(db, (tx) =>
+					withPredicateTimeout(tx, input.timeoutMs! - firstBudget, predicatesFirst)
+				)),
+			];
+		}
+	}
+	return [...rows].map((row) => ({ id: row.id, name: row.name.trim() }));
+}
 export type PredicateRefinementPage = {
 	/** Every examined predicate, including unnamed, seeded and edited rows. */
 	rows: { id: string; name: string | null }[];
@@ -155,7 +259,7 @@ function isSlugUniqueViolation(error: unknown): boolean {
 }
 
 /** Only our transaction-local database deadlines are deferrals; other errors escape. */
-function isPredicateRefinementTimeout(error: unknown): boolean {
+export function isPredicateRefinementTimeout(error: unknown): boolean {
 	for (let current: unknown = error, depth = 0; current && depth < 4; depth += 1) {
 		const candidate = current as { code?: unknown; message?: unknown; cause?: unknown };
 		if (

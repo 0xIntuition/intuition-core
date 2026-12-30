@@ -66,7 +66,7 @@ export type IpfsResolveTickResult = {
  * tick stops where it is, once the claim step has released its rows.
  */
 export async function runKgIpfsResolveTick(
-	input: KgIpfsResolveLoopInput & { predicateCursor: PredicateRefinementCursor }
+	input: KgIpfsResolveLoopInput & { predicateCursor?: PredicateRefinementCursor }
 ): Promise<IpfsResolveTickResult> {
 	const actions = input.actions ?? KG_IPFS_RESOLVE_ACTIONS;
 	const deps: IpfsResolveStepDeps = { ...input, actions };
