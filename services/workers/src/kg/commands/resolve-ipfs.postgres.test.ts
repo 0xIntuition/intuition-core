@@ -978,6 +978,7 @@ describeWithKg('kg-resolve-ipfs on Postgres', () => {
 			const tick = await runClockWhileIdle(
 				clock,
 				runKgIpfsResolveTick({
+					predicateCursor: { afterId: null, throughId: null },
 					db,
 					actions: background.actions,
 					database: breaker('tick-database'),

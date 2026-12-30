@@ -5,7 +5,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { BASELINE_PREDICATES } from '../seeds/predicates';
 import {
 	BASELINE_PREDICATE_IDS,
-	listPredicateRefinementCandidates,
+	listPredicateRefinementPage,
 	refinePredicateLabel,
 } from './predicate-labels';
 import type { KgActionDb } from './types';
@@ -38,21 +38,25 @@ describe('baseline predicates', () => {
 	});
 });
 
-describe('listPredicateRefinementCandidates', () => {
-	test('selects lazy rows with a named node, excluding baseline ids, 200 at most', async () => {
-		const { db, queries } = executingDb([{ id: ID, name: 'has type' }]);
-		expect(await listPredicateRefinementCandidates(db)).toEqual([{ id: ID, name: 'has type' }]);
-		const sql = queries[0]?.sql ?? '';
-		expect(sql).toContain('WHERE p.label = p.id AND p.slug = p.id AND p.id <> ALL ($1::text[])');
-		expect(sql).toContain("jsonb_typeof(n.data_resolved->'name') = 'string'");
-		expect(sql).toContain("btrim(n.data_resolved->>'name') <> ''");
-		expect(sql).toContain('ORDER BY p.id LIMIT $2');
-		expect(queries[0]?.params).toEqual([[...BASELINE_PREDICATE_IDS], 200]);
+describe('listPredicateRefinementPage', () => {
+	test('pages raw predicates before eligibility and probes nodes by primary key', async () => {
+		const { db, queries } = executingDb([{ id: ID, name: 'has type', through_id: ID }]);
+		expect(await listPredicateRefinementPage(db)).toEqual({
+			rows: [{ id: ID, name: 'has type' }],
+			throughId: ID,
+		});
+		const rendered = queries[0]?.sql ?? '';
+		expect(rendered).toContain('page AS MATERIALIZED');
+		expect(rendered).toContain('ORDER BY p.id LIMIT');
+		expect(rendered).toContain('FROM kg.nodes n WHERE n.id = p.id');
+		expect(rendered).not.toContain('btrim');
+		expect(queries[0]?.params).toContain(200);
+		expect(queries[0]?.params).toContainEqual([...BASELINE_PREDICATE_IDS]);
 	});
 
 	test('rejects a limit above one tick', async () => {
 		const { db } = executingDb();
-		await expect(listPredicateRefinementCandidates(db, { limit: 201 })).rejects.toThrow();
+		await expect(listPredicateRefinementPage(db, { limit: 201 })).rejects.toThrow();
 	});
 });
 

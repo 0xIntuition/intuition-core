@@ -120,7 +120,7 @@ function actionOrder(ctx: Ctx): string[] {
 			(action) =>
 				action === 'claimDueIpfsDocuments' ||
 				action === 'listIpfsRequeueCandidates' ||
-				action === 'listPredicateRefinementCandidates' ||
+				action === 'listPredicateRefinementPage' ||
 				action === 'countIpfsDocuments'
 		);
 }
@@ -133,12 +133,16 @@ describe('kg-ipfs-resolve tick (FR-14)', () => {
 		ctx.kg.seedDocument(docs[1]?.cid as string, { deferrals: 2, nextAttemptAt: START + HOUR });
 		ctx.kg.seedIpfsNode(nodeId(1), docs[0]?.cid as string);
 		const tick = await ctx.clock.runUntilSettled(
-			runKgIpfsResolveTick({ ...ctx.input, signal: new AbortController().signal })
+			runKgIpfsResolveTick({
+				predicateCursor: { afterId: null, throughId: null },
+				...ctx.input,
+				signal: new AbortController().signal,
+			})
 		);
 		expect(actionOrder(ctx)).toEqual([
 			'claimDueIpfsDocuments',
 			'listIpfsRequeueCandidates',
-			'listPredicateRefinementCandidates',
+			'listPredicateRefinementPage',
 			'countIpfsDocuments',
 		]);
 		// The requeue step of the same tick sees the document the batch verified.
@@ -206,7 +210,11 @@ describe('batch size, throughput and the requeue limit (AC-44)', () => {
 		for (const doc of docs) ctx.kg.seedDocument(doc.cid);
 		expect(ctx.pool.batchSize).toBe(500);
 		const tick = await ctx.clock.runUntilSettled(
-			runKgIpfsResolveTick({ ...ctx.input, signal: new AbortController().signal })
+			runKgIpfsResolveTick({
+				predicateCursor: { afterId: null, throughId: null },
+				...ctx.input,
+				signal: new AbortController().signal,
+			})
 		);
 		expect(ctx.kg.callsOf('claimDueIpfsDocuments')).toHaveLength(1);
 		expect(tick.resolve?.claimed).toHaveLength(500);
@@ -234,7 +242,11 @@ describe('batch size, throughput and the requeue limit (AC-44)', () => {
 			serve(650)
 		);
 		for (const doc of docs) ctx.kg.seedDocument(doc.cid);
-		const tick = runKgIpfsResolveTick({ ...ctx.input, signal: new AbortController().signal });
+		const tick = runKgIpfsResolveTick({
+			predicateCursor: { afterId: null, throughId: null },
+			...ctx.input,
+			signal: new AbortController().signal,
+		});
 		await ctx.clock.advanceTo(START + 27_700);
 		const resolvedByThen = [...ctx.kg.documents.values()].filter(
 			(row) => row.status === 'resolved'
@@ -254,13 +266,13 @@ describe('batch size, throughput and the requeue limit (AC-44)', () => {
 		expect(actionOrder(ctx).filter((action) => action !== 'countIpfsDocuments')).toEqual([
 			'claimDueIpfsDocuments',
 			'listIpfsRequeueCandidates',
-			'listPredicateRefinementCandidates',
+			'listPredicateRefinementPage',
 			'claimDueIpfsDocuments',
 			'listIpfsRequeueCandidates',
-			'listPredicateRefinementCandidates',
+			'listPredicateRefinementPage',
 			'claimDueIpfsDocuments',
 			'listIpfsRequeueCandidates',
-			'listPredicateRefinementCandidates',
+			'listPredicateRefinementPage',
 		]);
 		const lastWrite = Math.max(
 			...ctx.kg.callsOf('storeResolvedIpfsDocument').map((call) => call.at)
@@ -278,7 +290,11 @@ describe('batch size, throughput and the requeue limit (AC-44)', () => {
 		for (const doc of docs) ctx.kg.seedDocument(doc.cid);
 		expect(ctx.pool.batchSize).toBe(550);
 		const tick = await ctx.clock.runUntilSettled(
-			runKgIpfsResolveTick({ ...ctx.input, signal: new AbortController().signal })
+			runKgIpfsResolveTick({
+				predicateCursor: { afterId: null, throughId: null },
+				...ctx.input,
+				signal: new AbortController().signal,
+			})
 		);
 		expect(tick.resolve?.counts.resolved).toBe(500);
 		const firstClaim = ctx.kg.callsOf('claimDueIpfsDocuments')[0]?.at as number;
@@ -561,4 +577,18 @@ describe('runAlongsideIpfsResolveLoop', () => {
 		).rejects.toThrow('resolve loop failed');
 		expect(mainStopped).toBe(true);
 	});
+});
+
+test('predicate sweep survives tick boundaries and wraps after a finite upper bound', async () => {
+	const ctx = setup({ WORKERS_IPFS_FETCH_ENABLED: 'false' });
+	for (let n = 1; n <= 401; n += 1) {
+		ctx.kg.seedPredicate(nodeId(n));
+		ctx.kg.seedIpfsNode(nodeId(n), 'cid', { name: n === 401 ? 'later' : '\u00a0' });
+	}
+	const ticks = await runTicks(ctx, 4);
+	expect(ticks.map((entry) => entry.tick.predicates?.scanned)).toEqual([200, 200, 1, 200]);
+	expect(ticks.map((entry) => entry.tick.predicates?.refined)).toEqual([0, 0, 1, 0]);
+	expect(ticks[2]?.tick.predicates?.sweepComplete).toBe(true);
+	expect(ctx.kg.predicates.get(nodeId(401))?.label).toBe('later');
+	expect(ctx.transport.requests).toHaveLength(0);
 });

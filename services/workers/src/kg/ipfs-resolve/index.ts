@@ -1,9 +1,16 @@
-import type { IpfsDocumentCounts } from '@0xintuition/database-kg/actions';
+import type {
+	IpfsDocumentCounts,
+	PredicateRefinementCursor,
+} from '@0xintuition/database-kg/actions';
 import { type IpfsGatewayPool, sleepOnClock } from '../../core/ipfs-resolver';
 import type { WorkerConfig } from '../../shared/config';
 import { runReconciliationLoop } from '../../shared/reconciliation';
 import { type IpfsResolveStepDeps, KG_IPFS_RESOLVE_ACTIONS } from './actions';
-import { type PredicateRefinementStepResult, runPredicateRefinementStep } from './predicate-step';
+import {
+	createPredicateRefinementCursor,
+	type PredicateRefinementStepResult,
+	runPredicateRefinementStep,
+} from './predicate-step';
 import { type IpfsRequeueStepResult, runIpfsRequeueStep } from './requeue-step';
 import { type IpfsClaimResolveResult, runIpfsClaimResolveStep } from './resolve-step';
 
@@ -59,7 +66,7 @@ export type IpfsResolveTickResult = {
  * tick stops where it is, once the claim step has released its rows.
  */
 export async function runKgIpfsResolveTick(
-	input: KgIpfsResolveLoopInput
+	input: KgIpfsResolveLoopInput & { predicateCursor: PredicateRefinementCursor }
 ): Promise<IpfsResolveTickResult> {
 	const actions = input.actions ?? KG_IPFS_RESOLVE_ACTIONS;
 	const deps: IpfsResolveStepDeps = { ...input, actions };
@@ -94,7 +101,11 @@ export async function runKgIpfsResolveTick(
 	if (signal.aborted) {
 		return tick;
 	}
-	tick.predicates = await runPredicateRefinementStep({ ...deps, signal });
+	tick.predicates = await runPredicateRefinementStep({
+		...deps,
+		signal,
+		cursor: input.predicateCursor,
+	});
 	if (signal.aborted) {
 		return tick;
 	}
@@ -123,6 +134,7 @@ export async function runKgIpfsResolveLoop(
 	input: KgIpfsResolveLoopInput & { onTick?: (tick: IpfsResolveTickResult) => void }
 ): Promise<void> {
 	const { pool } = input;
+	const predicateCursor = createPredicateRefinementCursor();
 	const logger = input.logger.child({ loop: IPFS_RESOLVE_LOOP_NAME });
 	input.metrics?.initializeIpfsMetrics({ gateways: pool.hosts });
 	logger.info('kg ipfs resolve loop started', {
@@ -140,7 +152,7 @@ export async function runKgIpfsResolveLoop(
 		failureBackoffBaseMs: input.config.retryBaseMs,
 		failureBackoffMaxMs: input.config.retryMaxMs,
 		run: async () => {
-			const tick = await runKgIpfsResolveTick({ ...input, logger });
+			const tick = await runKgIpfsResolveTick({ ...input, logger, predicateCursor });
 			input.onTick?.(tick);
 			return { skipSleep: tick.skipSleep };
 		},

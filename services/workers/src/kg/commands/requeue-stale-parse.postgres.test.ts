@@ -252,6 +252,7 @@ async function resolveTick(db: KgDb, answer: (input: { cid: string }) => MockGat
 	const tick = await runClockWhileIdle(
 		clock,
 		runKgIpfsResolveTick({
+			predicateCursor: { afterId: null, throughId: null },
 			db,
 			actions: tracked.actions,
 			database: breaker('resolve-database'),

@@ -254,27 +254,25 @@ export function createInMemoryIpfsResolveKg(
 			node.requeues.push({ reason: input.reason, cascade });
 			return { id: node.id };
 		}) as KgIpfsResolveActions['requeueNodeProcessingStage'],
-		async listPredicateRefinementCandidates(_db, input = {}) {
+		async listPredicateRefinementPage(_db, input = {}) {
 			const limit = input.limit ?? 200;
 			const baseline = new Set(input.baselineIds ?? baselineIds);
-			const selected = [...predicates.values()]
-				.filter((predicate) => {
-					const name = nodes.get(predicate.id)?.name?.trim();
-					return (
-						predicate.label === predicate.id &&
-						predicate.slug === predicate.id &&
-						!baseline.has(predicate.id) &&
-						Boolean(name)
-					);
-				})
-				.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+			const sorted = [...predicates.values()].sort((a, b) =>
+				a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+			);
+			const throughId = input.throughId ?? sorted.at(-1)?.id ?? null;
+			const rows = sorted
+				.filter((p) => p.id > (input.afterId ?? '') && throughId !== null && p.id <= throughId)
 				.slice(0, limit)
-				.map((predicate) => ({
-					id: predicate.id,
-					name: (nodes.get(predicate.id)?.name ?? '').trim(),
+				.map((p) => ({
+					id: p.id,
+					name:
+						p.label === p.id && p.slug === p.id && !baseline.has(p.id)
+							? (nodes.get(p.id)?.name ?? null)
+							: null,
 				}));
-			log('listPredicateRefinementCandidates', wallClock(), { selected: selected.length });
-			return selected;
+			log('listPredicateRefinementPage', wallClock(), { selected: rows.length });
+			return { rows, throughId };
 		},
 		async refinePredicateLabel(_db, input) {
 			const predicate = predicates.get(input.id);

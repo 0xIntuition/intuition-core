@@ -4,7 +4,7 @@ import {
 	type KgActionDb,
 	KgActionError,
 	listIpfsRequeueCandidates,
-	listPredicateRefinementCandidates,
+	listPredicateRefinementPage,
 	recordCountedIpfsAttempt,
 	recordDeferredIpfsAttempt,
 	refinePredicateLabel,
@@ -33,7 +33,7 @@ export type KgIpfsResolveActions = {
 	countIpfsDocuments: typeof countIpfsDocuments;
 	listIpfsRequeueCandidates: typeof listIpfsRequeueCandidates;
 	requeueNodeProcessingStage: typeof requeueNodeProcessingStage;
-	listPredicateRefinementCandidates: typeof listPredicateRefinementCandidates;
+	listPredicateRefinementPage: typeof listPredicateRefinementPage;
 	refinePredicateLabel: typeof refinePredicateLabel;
 };
 
@@ -47,7 +47,7 @@ export const KG_IPFS_RESOLVE_ACTIONS: KgIpfsResolveActions = {
 	countIpfsDocuments,
 	listIpfsRequeueCandidates,
 	requeueNodeProcessingStage,
-	listPredicateRefinementCandidates,
+	listPredicateRefinementPage,
 	refinePredicateLabel,
 };
 
