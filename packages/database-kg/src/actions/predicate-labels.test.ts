@@ -169,3 +169,19 @@ describe('compatible eligible selector probes', () => {
 		expect(limits).toContain('500ms');
 	});
 });
+
+test('timed discovery plans only the short predicate-leading query when the small registry is empty', async () => {
+	const { listPredicateRefinementCandidates } = await import('./predicate-labels');
+	const discovered: string[] = [], configured: unknown[] = [];
+	const db = { execute: async (query: SQL) => {
+		const rendered = dialect.sqlToQuery(query), text = rendered.sql.trim();
+		if (text.includes("current_setting('lock_timeout') AS lock")) return [{ lock: '0', statement: '0', lock_ms: '0', statement_ms: '0' }];
+		if (text.startsWith('SELECT set_config')) { configured.push(...rendered.params); return []; }
+		discovered.push(text); return [];
+	} } as unknown as KgActionDb;
+	expect(await listPredicateRefinementCandidates(db, { timeoutMs: 800 })).toEqual([]);
+	expect(discovered).toHaveLength(1);
+	expect(discovered[0]?.startsWith('SELECT p.id, n.name')).toBe(true);
+	expect(discovered.some((text) => text.includes('WITH lazy'))).toBe(false);
+	expect(configured).toContain('25ms');
+});
