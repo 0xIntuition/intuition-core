@@ -1,0 +1,175 @@
+{
+	"description": "Atom data and the result of the FR-8 reference check. null means the atom is not parse kind ipfs.",
+	"cases": [
+		{
+			"name": "raw CIDv1",
+			"data": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"expected": {
+				"status": "accepted",
+				"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"codec": "raw"
+			}
+		},
+		{
+			"name": "dag-pb CIDv0",
+			"data": "ipfs://QmNtjqp78QMuYRdMitb2yzfPfopSLEPThzrLPKpMC3MXsD",
+			"expected": {
+				"status": "accepted",
+				"cid": "QmNtjqp78QMuYRdMitb2yzfPfopSLEPThzrLPKpMC3MXsD",
+				"codec": "dag-pb"
+			}
+		},
+		{
+			"name": "dag-pb CIDv1",
+			"data": "ipfs://bafybeiaihbr37iaz5ihijz5gukod4bz37ciuwouiznrxv2caozyb4sofha",
+			"expected": {
+				"status": "accepted",
+				"cid": "bafybeiaihbr37iaz5ihijz5gukod4bz37ciuwouiznrxv2caozyb4sofha",
+				"codec": "dag-pb"
+			}
+		},
+		{
+			"name": "json codec",
+			"data": "ipfs://bagaaiera4wzbwk6txqrcww2bwg7ss7p6oxuqsacyo6t4zejnmdllhatb3w5q",
+			"expected": {
+				"status": "accepted",
+				"cid": "bagaaiera4wzbwk6txqrcww2bwg7ss7p6oxuqsacyo6t4zejnmdllhatb3w5q",
+				"codec": "json"
+			}
+		},
+		{
+			"name": "dag-json codec",
+			"data": "ipfs://baguqeera4wzbwk6txqrcww2bwg7ss7p6oxuqsacyo6t4zejnmdllhatb3w5q",
+			"expected": {
+				"status": "accepted",
+				"cid": "baguqeera4wzbwk6txqrcww2bwg7ss7p6oxuqsacyo6t4zejnmdllhatb3w5q",
+				"codec": "dag-json"
+			}
+		},
+		{
+			"name": "edge whitespace",
+			"data": "\n ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm\t",
+			"expected": {
+				"status": "accepted",
+				"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"codec": "raw"
+			}
+		},
+		{
+			"name": "/ipfs/ prefix",
+			"data": "/ipfs/bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"expected": {
+				"status": "accepted",
+				"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"codec": "raw"
+			}
+		},
+		{
+			"name": "non-canonical base58btc CIDv1",
+			"data": "ipfs://zb2rhn6v5FDjCkSs8Dh6fjFb5Xks4WtuQcKfuZa7g7ybzCs6A",
+			"expected": {
+				"status": "accepted",
+				"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"codec": "raw"
+			}
+		},
+		{
+			"name": "trailing slash only",
+			"data": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm/",
+			"expected": {
+				"status": "accepted",
+				"cid": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"codec": "raw"
+			}
+		},
+		{
+			"name": "base32upper multibase (the parser does not read it)",
+			"data": "ipfs://BAFKREIHFWINSXU54EIVVWQNRX4UX37TV5EEQAWDXU7GJCLLA22ZYEYO5XM",
+			"expected": null
+		},
+		{
+			"name": "CID with a path",
+			"data": "ipfs://QmNtjqp78QMuYRdMitb2yzfPfopSLEPThzrLPKpMC3MXsD/metadata.json",
+			"expected": {
+				"status": "rejected",
+				"cid": "QmNtjqp78QMuYRdMitb2yzfPfopSLEPThzrLPKpMC3MXsD",
+				"reason": "path_unsupported"
+			}
+		},
+		{
+			"name": "path on an unverifiable CID",
+			"data": "ipfs://bafkqablimvwgy3y/a",
+			"expected": {
+				"status": "rejected",
+				"cid": "bafkqablimvwgy3y",
+				"reason": "path_unsupported"
+			}
+		},
+		{
+			"name": "identity multihash",
+			"data": "ipfs://bafkqablimvwgy3y",
+			"expected": {
+				"status": "rejected",
+				"cid": "bafkqablimvwgy3y",
+				"reason": "unverifiable_hash"
+			}
+		},
+		{
+			"name": "sha2-512 multihash",
+			"data": "ipfs://bafkrgqeh3z4zm4nc5bwl4mp7whljg3ggmpotgrp4d52xbjvpxi55kgroed276hna2qqk5w2fzf736f23fe46n3y4k7xo4qythssfw3o5fkmkg",
+			"expected": {
+				"status": "rejected",
+				"cid": "bafkrgqeh3z4zm4nc5bwl4mp7whljg3ggmpotgrp4d52xbjvpxi55kgroed276hna2qqk5w2fzf736f23fe46n3y4k7xo4qythssfw3o5fkmkg",
+				"reason": "unverifiable_hash"
+			}
+		},
+		{
+			"name": "sha2-256 with a 20-byte digest",
+			"data": "ipfs://bafkrefhfwinsxu54eivvwqnrx4ux37tv5eeqawa",
+			"expected": {
+				"status": "rejected",
+				"cid": "bafkrefhfwinsxu54eivvwqnrx4ux37tv5eeqawa",
+				"reason": "unverifiable_hash"
+			}
+		},
+		{
+			"name": "dag-cbor codec",
+			"data": "ipfs://bafyreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"expected": {
+				"status": "rejected",
+				"cid": "bafyreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+				"reason": "unsupported_codec"
+			}
+		},
+		{
+			"name": "malformed CID",
+			"data": "ipfs://not-a-cid",
+			"expected": null
+		},
+		{
+			"name": "empty CID",
+			"data": "ipfs://",
+			"expected": null
+		},
+		{
+			"name": "gateway URL",
+			"data": "https://ipfs.io/ipfs/bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"expected": null
+		},
+		{
+			"name": "bare CID",
+			"data": "bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm",
+			"expected": null
+		},
+		{
+			"name": "plain text",
+			"data": "has type",
+			"expected": null
+		},
+		{
+			"name": "blank",
+			"data": "   ",
+			"expected": null
+		}
+	]
+}

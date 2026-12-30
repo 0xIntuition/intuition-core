@@ -6,17 +6,40 @@ usage() {
 Usage: scripts/smoke-index.sh
 
 Boots the Docker Compose indexing profile against a small public Intuition
-testnet block window, waits for bounded ingestion to finish, verifies events,
-projection checkpoints, and API-visible atoms, then tears the stack down.
+block window (testnet by default), waits for bounded ingestion to finish,
+verifies events, projection checkpoints, and API-visible atoms, then tears the
+stack down.
 
 Environment:
   SMOKE_INDEX_PROJECT_NAME      Compose project name (default: intuition-core-smoke-index)
   API_URL                       API base URL (default: discovered from Compose)
   SMOKE_INDEX_TIMEOUT_SECONDS   Indexing/projection timeout (default: 240)
   SMOKE_BUILD=0                 Reuse existing Docker images instead of rebuilding
+  INTUITION_RPC_URL, CHAIN_ID, MULTIVAULT_CONTRACT_ADDRESS,
+  MULTIVAULT_START_BLOCK, MULTIVAULT_END_BLOCK
+                                Window to index (default: the testnet window below)
+  SMOKE_EXPECT_EVENT_COUNT      Optional exact canonical event count to wait for
+                                (default: 201 for the default testnet window)
+  SMOKE_EXPECT_ATOM_COUNT       Optional exact API atom count to wait for
+                                (default: 50 for the default testnet window)
   SMOKE_EXPECT_CONTEXT_EVENT_COUNT
                                 Optional exact AtomContextRegistered raw-event count
   KEEP_SMOKE_STACK=1            Leave containers and volumes running after the test
+
+Default window: Intuition testnet (chain 13579), blocks 9030416 to 9030916,
+201 events and 50 atoms.
+
+Mainnet windows (chain 1155), with
+  INTUITION_RPC_URL=https://rpc.intuition.systems/http CHAIN_ID=1155
+  MULTIVAULT_CONTRACT_ADDRESS=0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e
+  A  MULTIVAULT_START_BLOCK=1325    MULTIVAULT_END_BLOCK=1325    SMOKE_EXPECT_ATOM_COUNT=90
+     36 ipfs:// atoms, 11 caip10: atoms, no triples
+  B  MULTIVAULT_START_BLOCK=4988100 MULTIVAULT_END_BLOCK=4988200 SMOKE_EXPECT_ATOM_COUNT=61
+     all ipfs://, 52 triples, creates the predicate "has type"
+  C  MULTIVAULT_START_BLOCK=7909683 MULTIVAULT_END_BLOCK=7909700 SMOKE_EXPECT_ATOM_COUNT=24
+     all ipfs://, 56 triples
+With KEEP_SMOKE_STACK=1 the IPFS documents keep resolving after the script
+exits; docs/run-your-own-node.md ("Mainnet smoke windows") has the checks.
 USAGE
 }
 
@@ -36,6 +59,8 @@ PROJECT_NAME=${SMOKE_INDEX_PROJECT_NAME:-intuition-core-smoke-index}
 API_URL=${API_URL:-}
 TIMEOUT_SECONDS=${SMOKE_INDEX_TIMEOUT_SECONDS:-240}
 EXPECTED_CONTEXT_EVENT_COUNT=${SMOKE_EXPECT_CONTEXT_EVENT_COUNT:-}
+EXPECTED_EVENT_COUNT=${SMOKE_EXPECT_EVENT_COUNT:-}
+EXPECTED_ATOM_COUNT=${SMOKE_EXPECT_ATOM_COUNT:-}
 
 # Public, keyless Intuition testnet window used for deterministic smoke runs.
 DEFAULT_INTUITION_RPC_URL=https://testnet.rpc.intuition.systems/http
@@ -234,13 +259,8 @@ wait_for_projection_outputs() {
 			[ "$range_outside_count" -eq 0 ] &&
 			[ "$core_entities_target_sequence" -gt 0 ] &&
 			[ "$core_entities_checkpoint" -ge "$core_entities_target_sequence" ]; then
-			if using_default_window; then
-				if [ "$event_count" -eq "$DEFAULT_EVENT_COUNT" ] &&
-					[ "$atom_count" -eq "$DEFAULT_ATOM_COUNT" ]; then
-					printf '\n'
-					return 0
-				fi
-			else
+			if { [ -z "$EXPECTED_EVENT_COUNT" ] || [ "$event_count" -eq "$EXPECTED_EVENT_COUNT" ]; } &&
+				{ [ -z "$EXPECTED_ATOM_COUNT" ] || [ "$atom_count" -eq "$EXPECTED_ATOM_COUNT" ]; }; then
 				printf '\n'
 				return 0
 			fi
@@ -250,7 +270,7 @@ wait_for_projection_outputs() {
 		elapsed=$((elapsed + 5))
 	done
 	printf '\n'
-	fail "expected complete projection outputs; got events=$event_count max_sequence=$max_sequence core_entities_target_sequence=$core_entities_target_sequence checkpoints=$checkpoint_count core_entities_checkpoint=$core_entities_checkpoint range_outside=$range_outside_count atoms=$atom_count"
+	fail "expected complete projection outputs (events=${EXPECTED_EVENT_COUNT:-any} atoms=${EXPECTED_ATOM_COUNT:-any}); got events=$event_count max_sequence=$max_sequence core_entities_target_sequence=$core_entities_target_sequence checkpoints=$checkpoint_count core_entities_checkpoint=$core_entities_checkpoint range_outside=$range_outside_count atoms=$atom_count"
 }
 
 need bun
@@ -262,6 +282,16 @@ validate_positive_integer MULTIVAULT_START_BLOCK "$MULTIVAULT_START_BLOCK"
 validate_positive_integer MULTIVAULT_END_BLOCK "$MULTIVAULT_END_BLOCK"
 if [ -n "$EXPECTED_CONTEXT_EVENT_COUNT" ]; then
 	validate_non_negative_integer SMOKE_EXPECT_CONTEXT_EVENT_COUNT "$EXPECTED_CONTEXT_EVENT_COUNT"
+fi
+if [ -n "$EXPECTED_EVENT_COUNT" ]; then
+	validate_positive_integer SMOKE_EXPECT_EVENT_COUNT "$EXPECTED_EVENT_COUNT"
+elif using_default_window; then
+	EXPECTED_EVENT_COUNT=$DEFAULT_EVENT_COUNT
+fi
+if [ -n "$EXPECTED_ATOM_COUNT" ]; then
+	validate_positive_integer SMOKE_EXPECT_ATOM_COUNT "$EXPECTED_ATOM_COUNT"
+elif using_default_window; then
+	EXPECTED_ATOM_COUNT=$DEFAULT_ATOM_COUNT
 fi
 
 printf 'Starting Docker Compose project %s with indexing profile\n' "$PROJECT_NAME"
@@ -294,6 +324,13 @@ core_entities_target_sequence=$(timescale_sql "SELECT coalesce(max(sequence_numb
 stats_body=$WORK_DIR/stats.json
 api_get /api/stats "$stats_body"
 atom_count=$(json_file_get "$stats_body" data.atoms)
+
+if [ -n "$EXPECTED_EVENT_COUNT" ] && [ "$event_count" -ne "$EXPECTED_EVENT_COUNT" ]; then
+	fail "expected $EXPECTED_EVENT_COUNT events, got $event_count"
+fi
+if [ -n "$EXPECTED_ATOM_COUNT" ] && [ "$atom_count" -ne "$EXPECTED_ATOM_COUNT" ]; then
+	fail "expected $EXPECTED_ATOM_COUNT atoms, got $atom_count"
+fi
 
 context_event_count=$(timescale_sql "SELECT count(*) FROM event_store WHERE is_canonical = true AND event_type = 'AtomContextRegistered';")
 if [ -n "$EXPECTED_CONTEXT_EVENT_COUNT" ] &&

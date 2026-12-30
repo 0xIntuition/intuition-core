@@ -1,0 +1,49 @@
+{
+	"rule": 5,
+	"description": "image is kept only when it is an absolute http or https URL, starts with ipfs://, or starts with data:image/ and is at most 65,536 characters. The length limit itself is tested with generated strings.",
+	"cases": [
+		{
+			"input": { "@context": "https://schema.org", "image": "https://example.com/ada.png" },
+			"expected": { "@context": "https://schema.org", "image": "https://example.com/ada.png" }
+		},
+		{
+			"input": {
+				"@context": "https://schema.org",
+				"image": " ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm "
+			},
+			"expected": {
+				"@context": "https://schema.org",
+				"image": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm"
+			}
+		},
+		{
+			"input": { "@context": "https://schema.org", "image": "data:image/png;base64,iVBORw0KGgo=" },
+			"expected": {
+				"@context": "https://schema.org",
+				"image": "data:image/png;base64,iVBORw0KGgo="
+			}
+		},
+		{
+			"input": { "@context": "https://schema.org", "image": "data:text/html,<b>hi</b>" },
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "image": "ada.png" },
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": {
+				"@context": "https://schema.org",
+				"image": "IPFS://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm"
+			},
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": {
+				"@context": "https://schema.org",
+				"image": { "@type": "ImageObject", "url": "https://example.com/ada.png" }
+			},
+			"expected": { "@context": "https://schema.org" }
+		}
+	]
+}

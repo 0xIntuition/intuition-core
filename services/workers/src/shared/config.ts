@@ -2,6 +2,134 @@ import { enrichmentPresetSchema } from '@0xintuition/atom-services/contracts';
 import { z } from 'zod/v4';
 import { PROCESSING_SCOPE_PRESETS, type ProcessingScopePreset } from './processing-scope';
 
+export const DEFAULT_IPFS_PUBLIC_GATEWAYS = [
+	'https://ipfs.filebase.io',
+	'https://gateway.pinata.cloud',
+] as const;
+export const DEFAULT_IPFS_TOKEN_HEADER = 'x-pinata-gateway-token';
+export const DEFAULT_IPFS_REQUEST_TIMEOUT_MS = 15_000;
+const IPFS_TOKEN_MAX_LENGTH = 4_096;
+/** RFC 9110 field-name characters (`token`). */
+const HTTP_FIELD_NAME = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
+/** Header names the gateway request sets itself. */
+const RESERVED_TOKEN_HEADERS = new Set(['accept', 'host']);
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+
+function blankToUndefined(value: unknown): unknown {
+	return typeof value === 'string' && value.trim() === '' ? undefined : value;
+}
+
+function isHttpUrl(value: string): boolean {
+	return URL.canParse(value) && /^https?:$/.test(new URL(value).protocol);
+}
+
+/** An http(s) gateway base URL, returned without trailing slashes. */
+const gatewayBaseUrlSchema = z
+	.string()
+	.url()
+	.refine(isHttpUrl, 'Expected an http or https URL')
+	.transform((value) => value.replace(/\/+$/, ''));
+
+/**
+ * A configured secret. It reveals its value only through `reveal()`: JSON,
+ * string conversion and inspection all give `[redacted]` (FR-37).
+ */
+export class RedactedSecret {
+	readonly #value: string;
+
+	constructor(value: string) {
+		this.#value = value;
+	}
+
+	reveal(): string {
+		return this.#value;
+	}
+
+	toJSON(): string {
+		return '[redacted]';
+	}
+
+	toString(): string {
+		return '[redacted]';
+	}
+
+	[Symbol.for('nodejs.util.inspect.custom')](): string {
+		return '[redacted]';
+	}
+}
+
+/**
+ * Settings of the IPFS resolve loop and `kg-resolve-ipfs`. Nothing else reads
+ * this section; `parseOptions` carries no gateway URL and no token (FR-7).
+ */
+export type WorkerIpfsConfig = {
+	/** `WORKERS_IPFS_FETCH_ENABLED`; `false` stops every gateway request. */
+	fetchEnabled: boolean;
+	/** `WORKERS_PARSE_IPFS_GATEWAY_BASE_URL`, no trailing slash; blank is unset. */
+	dedicatedGatewayUrl: string | undefined;
+	/** Sent only to the dedicated gateway. Serializes as `[redacted]`. */
+	dedicatedGatewayToken: RedactedSecret | undefined;
+	/** Header name for the token; not a secret. */
+	dedicatedGatewayTokenHeader: string;
+	dedicatedGatewayRps: number;
+	dedicatedGatewayMaxConcurrent: number;
+	/** `WORKERS_IPFS_GATEWAYS` in order, no trailing slashes; may be empty. */
+	publicGatewayUrls: string[];
+	publicGatewayRps: number;
+	publicGatewayMaxConcurrent: number;
+	maxDocumentBytes: number;
+};
+
+export class WorkerConfigError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'WorkerConfigError';
+	}
+}
+
+/**
+ * Validates the token and its header name (FR-36). Errors name the setting and
+ * the rule, never the token or any part of it.
+ */
+function parseDedicatedGatewayAuth(
+	source: Record<string, string | undefined>,
+	dedicatedGatewayUrl: string | undefined
+): { token: RedactedSecret | undefined; header: string } {
+	const header =
+		source.WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN_HEADER?.trim() || DEFAULT_IPFS_TOKEN_HEADER;
+	if (!HTTP_FIELD_NAME.test(header)) {
+		throw new WorkerConfigError(
+			"WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN_HEADER must be a valid HTTP field name: letters, digits and !#$%&'*+-.^_`|~ only."
+		);
+	}
+	if (RESERVED_TOKEN_HEADERS.has(header.toLowerCase())) {
+		throw new WorkerConfigError(
+			'WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN_HEADER must not be accept or host: the gateway request sets those itself.'
+		);
+	}
+
+	const token = source.WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN?.trim();
+	if (!token) {
+		return { token: undefined, header };
+	}
+	if (token.length > IPFS_TOKEN_MAX_LENGTH) {
+		throw new WorkerConfigError(
+			`WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN must be at most ${IPFS_TOKEN_MAX_LENGTH} characters.`
+		);
+	}
+	if (!PRINTABLE_ASCII.test(token)) {
+		throw new WorkerConfigError(
+			'WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN must contain printable ASCII characters only (0x20 to 0x7E).'
+		);
+	}
+	if (!dedicatedGatewayUrl) {
+		throw new WorkerConfigError(
+			'WORKERS_IPFS_DEDICATED_GATEWAY_TOKEN requires WORKERS_PARSE_IPFS_GATEWAY_BASE_URL: the token is sent only to the dedicated gateway, and none is set.'
+		);
+	}
+	return { token: new RedactedSecret(token), header };
+}
+
 const workerConfigSchema = z
 	.object({
 		NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -68,7 +196,7 @@ const workerConfigSchema = z
 			.int()
 			.min(100)
 			.max(120_000)
-			.default(8_000),
+			.default(DEFAULT_IPFS_REQUEST_TIMEOUT_MS),
 		WORKERS_PARSE_MAX_RESPONSE_BYTES: z.coerce
 			.number()
 			.int()
@@ -76,7 +204,39 @@ const workerConfigSchema = z
 			.max(10_485_760)
 			.default(1_048_576),
 		WORKERS_PARSE_INSPECT_BYTES: z.coerce.number().int().min(256).max(1_048_576).default(262_144),
-		WORKERS_PARSE_IPFS_GATEWAY_BASE_URL: z.string().trim().url().optional(),
+		WORKERS_PARSE_IPFS_GATEWAY_BASE_URL: z.preprocess(
+			blankToUndefined,
+			z.string().trim().pipe(gatewayBaseUrlSchema).optional()
+		),
+		WORKERS_IPFS_FETCH_ENABLED: z
+			.enum(['true', 'false'])
+			.default('true')
+			.transform((value) => value === 'true'),
+		WORKERS_IPFS_GATEWAYS: z
+			.string()
+			.default(DEFAULT_IPFS_PUBLIC_GATEWAYS.join(','))
+			.transform((value) =>
+				value
+					.split(',')
+					.map((entry) => entry.trim())
+					.filter((entry) => entry.length > 0)
+			)
+			.pipe(z.array(gatewayBaseUrlSchema)),
+		WORKERS_IPFS_GATEWAY_RPS: z.coerce.number().min(0.1).max(50).default(1),
+		WORKERS_IPFS_DEDICATED_GATEWAY_RPS: z.coerce.number().min(0.1).max(200).default(20),
+		WORKERS_IPFS_GATEWAY_MAX_CONCURRENT: z.coerce.number().int().min(1).max(64).default(8),
+		WORKERS_IPFS_DEDICATED_GATEWAY_MAX_CONCURRENT: z.coerce
+			.number()
+			.int()
+			.min(1)
+			.max(128)
+			.default(32),
+		WORKERS_IPFS_MAX_DOCUMENT_BYTES: z.coerce
+			.number()
+			.int()
+			.min(1_024)
+			.max(1_048_576)
+			.default(262_144),
 	})
 	.passthrough();
 
@@ -122,8 +282,8 @@ export type WorkerConfig = {
 		ipfsRequestTimeoutMs: number;
 		maxResponseBytes: number;
 		inspectBytes: number;
-		ipfsGatewayBaseUrl?: string;
 	};
+	ipfs: WorkerIpfsConfig;
 	env: Record<string, string | undefined>;
 };
 
@@ -162,6 +322,8 @@ export function loadWorkerConfig(
 	source: Record<string, string | undefined> = process.env
 ): WorkerConfig {
 	const parsed = workerConfigSchema.parse(source);
+	const dedicatedGatewayUrl = parsed.WORKERS_PARSE_IPFS_GATEWAY_BASE_URL;
+	const dedicatedGatewayAuth = parseDedicatedGatewayAuth(source, dedicatedGatewayUrl);
 
 	return {
 		nodeEnv: parsed.NODE_ENV,
@@ -208,7 +370,18 @@ export function loadWorkerConfig(
 			ipfsRequestTimeoutMs: parsed.WORKERS_PARSE_IPFS_REQUEST_TIMEOUT_MS,
 			maxResponseBytes: parsed.WORKERS_PARSE_MAX_RESPONSE_BYTES,
 			inspectBytes: parsed.WORKERS_PARSE_INSPECT_BYTES,
-			ipfsGatewayBaseUrl: parsed.WORKERS_PARSE_IPFS_GATEWAY_BASE_URL,
+		},
+		ipfs: {
+			fetchEnabled: parsed.WORKERS_IPFS_FETCH_ENABLED,
+			dedicatedGatewayUrl,
+			dedicatedGatewayToken: dedicatedGatewayAuth.token,
+			dedicatedGatewayTokenHeader: dedicatedGatewayAuth.header,
+			dedicatedGatewayRps: parsed.WORKERS_IPFS_DEDICATED_GATEWAY_RPS,
+			dedicatedGatewayMaxConcurrent: parsed.WORKERS_IPFS_DEDICATED_GATEWAY_MAX_CONCURRENT,
+			publicGatewayUrls: parsed.WORKERS_IPFS_GATEWAYS,
+			publicGatewayRps: parsed.WORKERS_IPFS_GATEWAY_RPS,
+			publicGatewayMaxConcurrent: parsed.WORKERS_IPFS_GATEWAY_MAX_CONCURRENT,
+			maxDocumentBytes: parsed.WORKERS_IPFS_MAX_DOCUMENT_BYTES,
 		},
 		env: pickProcessingEnv(source),
 	};

@@ -1,0 +1,9 @@
+{
+	"collectedAt": "2026-12-14T23:11:36.556Z",
+	"chainId": 1155,
+	"snapshotBlock": 12509660,
+	"source": "Intuition mainnet legacy indexer, public GraphQL at https://mainnet.intuition.sh/v1/graphql",
+	"definition": "Atoms whose on-chain data starts with ipfs://, created at or before snapshotBlock (block_number <= snapshotBlock), that the legacy indexer reports with resolving_status Resolved. One lowercase 0x atom id per line, sorted, without duplicates.",
+	"count": 147003,
+	"sha256": "1a7802fc874ff0c12d4a4a74cc49f5c73725dc16d71deb219279f670d10083f5"
+}

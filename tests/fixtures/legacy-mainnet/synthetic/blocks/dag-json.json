@@ -1,0 +1,7 @@
+{
+	"description": "The raw fixture document under the dag-json (0x0129) codec.",
+	"cid": "baguqeera4wzbwk6txqrcww2bwg7ss7p6oxuqsacyo6t4zejnmdllhatb3w5q",
+	"codec": "dag-json",
+	"blockBase64": "eyJAY29udGV4dCI6Imh0dHBzOi8vc2NoZW1hLm9yZy8iLCJAdHlwZSI6IlRoaW5nIiwibmFtZSI6IiAgQWRhICAiLCJkZXNjcmlwdGlvbiI6IiIsImltYWdlIjoibnVsbCIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYWRhIn0=",
+	"documentBase64": "eyJAY29udGV4dCI6Imh0dHBzOi8vc2NoZW1hLm9yZy8iLCJAdHlwZSI6IlRoaW5nIiwibmFtZSI6IiAgQWRhICAiLCJkZXNjcmlwdGlvbiI6IiIsImltYWdlIjoibnVsbCIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYWRhIn0="
+}

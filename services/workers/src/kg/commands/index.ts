@@ -14,6 +14,8 @@ import {
 } from '@0xintuition/database-kg/actions';
 import { sql } from 'drizzle-orm';
 import { runReenrichment } from './reenrichment';
+import { runRequeueStaleParseCommand } from './requeue-stale-parse';
+import { runResolveIpfsCommand } from './resolve-ipfs';
 
 type KgCommandName =
 	| 'kg-requeue-parse'
@@ -27,7 +29,9 @@ type KgCommandName =
 	| 'kg-backfill-enrichment'
 	| 'kg-reconcile-iid'
 	| 'kg-backfill-identifiers'
-	| 'kg-reenrich-missing-provider';
+	| 'kg-reenrich-missing-provider'
+	| 'kg-requeue-stale-parse'
+	| 'kg-resolve-ipfs';
 
 const KG_COMMANDS: readonly KgCommandName[] = [
 	'kg-requeue-parse',
@@ -42,6 +46,8 @@ const KG_COMMANDS: readonly KgCommandName[] = [
 	'kg-reconcile-iid',
 	'kg-backfill-identifiers',
 	'kg-reenrich-missing-provider',
+	'kg-requeue-stale-parse',
+	'kg-resolve-ipfs',
 ];
 
 /**
@@ -114,6 +120,12 @@ export async function runKgCommand(db: KgActionDb, args: string[]): Promise<void
 			return;
 		case 'kg-reconcile-iid':
 			await runIidReconciliation(db, rest, command);
+			return;
+		case 'kg-requeue-stale-parse':
+			await runRequeueStaleParseCommand(db, rest);
+			return;
+		case 'kg-resolve-ipfs':
+			await runResolveIpfsCommand(db, rest);
 			return;
 		default:
 			throw new Error(

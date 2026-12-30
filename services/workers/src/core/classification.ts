@@ -4,6 +4,9 @@ import {
 	createJsonLdTypeRegistry,
 	createTypeProfilesPlugin,
 	type JsonLdTypeDefinition,
+	matchSchemaOrgTerm,
+	type RefinedSchemaType,
+	refineSchemaTypeFromUrl,
 } from '@0xintuition/atom-classification';
 import type {
 	IdentityClassificationDecision,
@@ -13,12 +16,18 @@ import type {
 } from './identity-contract';
 import type { IidLadderAdapter } from './iid-ladder';
 import type { IidSemanticResolution } from './iid-registry';
+import { SCHEMA_ORG_CONTEXT } from './legacy-document';
 import type { CompactParseResult } from './parse';
 import {
+	isSchemaOrgStructuredDocument,
+	isSchemaOrgTermInput,
 	resolveFallbackUrl,
 	resolveStructuredDocumentTarget,
 	type StructuredTargetSource,
 } from './structured-targets';
+
+/** Plugin id of the offline vocabulary plugin registered by FR-22. */
+export const LEGACY_VOCABULARY_PLUGIN_ID = 'legacy-vocabulary';
 
 const typeDefinitions = buildTypeDefinitions();
 
@@ -34,12 +43,26 @@ export type WorkerClassificationResult = {
 	schemaType?: string;
 	category?: string;
 	knownType?: boolean;
+	/**
+	 * Canonical value the legacy-vocabulary plugin resolved: the canonical
+	 * CAIP-10 account for a `caip10:` atom (FR-24), the term URL for a
+	 * schema.org vocabulary term. Absent for every other resolution.
+	 */
+	canonicalId?: string;
 	targetUrl?: string;
 	targetSource?: ClassificationTargetSource;
+	/** A schema.org `Thing` typed from its target URL's pattern (FR-25). */
+	refinement?: ClassificationRefinement;
 	identity?: NormalizedAtomIdentity;
 	identityDecision?: IdentityClassificationDecision;
 	providerPlan?: IdentityProviderPlan;
 	identityRungs?: IdentityRungProjection;
+};
+
+export type ClassificationRefinement = {
+	from: 'Thing';
+	by: 'url-pattern';
+	url: string;
 };
 
 export type ClassificationPlan = {
@@ -58,13 +81,26 @@ export function deriveClassificationPlan(input: {
 	const parseResult = input.parseResult;
 	const structuredDocument = parseResult?.structuredDocument;
 	const fallbackTarget = resolveFallbackTarget({ parseResult, rawInput: input.rawInput });
+	// A schema.org vocabulary term atom has no target at any stage (FR-23).
+	const termAtom = isSchemaOrgTermInput(input.rawInput ?? parseResult?.normalizedInput);
 
 	if (structuredDocument) {
-		const normalizedType = normalizeSchemaType(structuredDocument.schemaType);
+		// For a schema.org document FR-21 is the only target source (FR-26).
+		const schemaOrgDocument = isSchemaOrgStructuredDocument(structuredDocument);
+		const documentTarget = termAtom
+			? { url: undefined, source: undefined }
+			: resolveStructuredDocumentTarget(structuredDocument);
+		const targetUrl = schemaOrgDocument
+			? documentTarget.url
+			: (documentTarget.url ?? fallbackTarget.url);
+		const targetSource = schemaOrgDocument
+			? documentTarget.source
+			: (documentTarget.source ?? fallbackTarget.source);
+		const refinedType = schemaOrgDocument
+			? refineThingFromTarget(structuredDocument.data, targetUrl)
+			: undefined;
+		const normalizedType = refinedType ?? normalizeSchemaType(structuredDocument.schemaType);
 		const definition = normalizedType ? findTypeDefinition(normalizedType) : undefined;
-		const documentTarget = resolveStructuredDocumentTarget(structuredDocument);
-		const targetUrl = documentTarget.url ?? fallbackTarget.url;
-		const targetSource = documentTarget.source ?? fallbackTarget.source;
 		const classificationStatus =
 			structuredDocument.topLevelType === 'object'
 				? definition
@@ -82,6 +118,9 @@ export function deriveClassificationPlan(input: {
 				...(definition ? { category: definition.category, knownType: true } : { knownType: false }),
 				...(targetUrl ? { targetUrl } : {}),
 				...(targetSource ? { targetSource } : {}),
+				...(refinedType && targetUrl
+					? { refinement: { from: 'Thing' as const, by: 'url-pattern' as const, url: targetUrl } }
+					: {}),
 			},
 			runtimeInput: undefined,
 			targetUrl,
@@ -144,6 +183,12 @@ export function deriveClassificationResultFromRuntime(input: {
 			: undefined;
 
 	const provenance = classificationProvenance(input.classification);
+	const canonicalId =
+		provenance?.provider === LEGACY_VOCABULARY_PLUGIN_ID &&
+		'canonicalId' in resolved &&
+		typeof resolved.canonicalId === 'string'
+			? resolved.canonicalId
+			: undefined;
 
 	return {
 		...(identityRungs ? { identityRungs } : {}),
@@ -154,6 +199,7 @@ export function deriveClassificationResultFromRuntime(input: {
 		...(normalizedType ? { schemaType: normalizedType } : {}),
 		...(resolved.category ? { category: resolved.category } : {}),
 		knownType: !!definition,
+		...(canonicalId ? { canonicalId } : {}),
 		...(input.targetUrl ? { targetUrl: input.targetUrl } : {}),
 		...(input.targetSource ? { targetSource: input.targetSource } : {}),
 	};
@@ -189,6 +235,69 @@ export function deriveIidClassificationResult(input: {
 
 export function resolveClassificationType(result: WorkerClassificationResult): string {
 	return result.schemaType ?? result.category ?? 'Unknown';
+}
+
+/** Fields the classification completion promotes onto `kg.nodes` for a term atom. */
+export type DefinedTermPromotedFields = {
+	dataResolved: {
+		'@context': typeof SCHEMA_ORG_CONTEXT;
+		'@type': 'DefinedTerm';
+		name: string;
+		termCode: string;
+		inDefinedTermSet: 'https://schema.org';
+		url: string;
+	};
+	searchText: string;
+};
+
+/**
+ * The `DefinedTerm` document and search text a classification completion
+ * promotes for a schema.org vocabulary term atom (FR-23), or `undefined` when
+ * the atom is not a term or was not classified `DefinedTerm`.
+ */
+export function buildDefinedTermPromotedFields(input: {
+	rawInput: string | null;
+	classificationResult: WorkerClassificationResult;
+}): DefinedTermPromotedFields | undefined {
+	if (input.classificationResult.schemaType !== 'DefinedTerm' || input.rawInput === null) {
+		return undefined;
+	}
+	const match = matchSchemaOrgTerm(input.rawInput);
+	if (!match) {
+		return undefined;
+	}
+	return {
+		dataResolved: {
+			'@context': SCHEMA_ORG_CONTEXT,
+			'@type': 'DefinedTerm',
+			name: match.term,
+			termCode: match.term,
+			inDefinedTermSet: 'https://schema.org',
+			url: match.url,
+		},
+		searchText: `${match.term} ${match.url}`,
+	};
+}
+
+/**
+ * FR-25: a schema.org document whose `@type` is exactly `Thing` and whose
+ * FR-21 target matches a known URL pattern takes the pattern's type. Pure:
+ * the engine is not called and no request is made.
+ */
+function refineThingFromTarget(
+	documentData: unknown,
+	targetUrl: string | undefined
+): RefinedSchemaType | undefined {
+	if (!targetUrl || toRecordMaybe(documentData)?.['@type'] !== 'Thing') {
+		return undefined;
+	}
+	return refineSchemaTypeFromUrl(targetUrl);
+}
+
+function toRecordMaybe(value: unknown): Record<string, unknown> | undefined {
+	return value && typeof value === 'object' && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
 }
 
 function buildTypeDefinitions(): JsonLdTypeDefinition[] {

@@ -1,0 +1,49 @@
+{
+	"rule": 4,
+	"description": "url is kept only when it is an absolute http or https URL (after trimming).",
+	"cases": [
+		{
+			"input": { "@context": "https://schema.org", "url": "https://example.com/ada" },
+			"expected": { "@context": "https://schema.org", "url": "https://example.com/ada" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "url": " http://example.com/ada " },
+			"expected": { "@context": "https://schema.org", "url": "http://example.com/ada" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "url": "HTTPS://EXAMPLE.COM/Ada" },
+			"expected": { "@context": "https://schema.org", "url": "HTTPS://EXAMPLE.COM/Ada" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "url": "example.com/ada" },
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "url": "ftp://example.com/ada" },
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": {
+				"@context": "https://schema.org",
+				"url": "ipfs://bafkreihfwinsxu54eivvwqnrx4ux37tv5eeqawdxu7gjclla22zyeyo5xm"
+			},
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "url": "javascript:alert(1)" },
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "url": "https://" },
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "url": "/ada" },
+			"expected": { "@context": "https://schema.org" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "url": ["https://example.com/ada"] },
+			"expected": { "@context": "https://schema.org" }
+		}
+	]
+}

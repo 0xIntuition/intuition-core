@@ -1,0 +1,16 @@
+[
+	{
+		"atomId": "0x091eac47d3599c8165a2ebde6f8fc275709f8e10aca28b244af138bd5fff697b",
+		"field": "description",
+		"legacy": "An NFT artist, motion designer, and graphic artist active in the digital art space, known for creating digital artwork and NFTs. Maintains a profile on the Foundation NFT platform where they describe themselves as a digital artist and designer.",
+		"core": null,
+		"reason": "The block is a UnixFS directory root (dag-pb with a link). Core verifies it but does not follow links, so it extracts no document; the legacy indexer resolved the file inside the directory."
+	},
+	{
+		"atomId": "0x091eac47d3599c8165a2ebde6f8fc275709f8e10aca28b244af138bd5fff697b",
+		"field": "name",
+		"legacy": "Bitmak",
+		"core": null,
+		"reason": "The block is a UnixFS directory root (dag-pb with a link). Core verifies it but does not follow links, so it extracts no document; the legacy indexer resolved the file inside the directory."
+	}
+]

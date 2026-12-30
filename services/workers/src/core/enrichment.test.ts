@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { join } from 'node:path';
 import {
 	createClassificationEngine,
 	createSpotifyPlugin,
@@ -20,6 +21,8 @@ import {
 	getArtifactTypeAllowListForEnrichmentPlan,
 } from './enrichment';
 import type { IidLadderAdapter } from './iid-ladder';
+import { normalizeLegacyDocument } from './legacy-document';
+import { buildParseCompletion, type CompactParseResult } from './parse';
 import { ladderFixture, registryFixture } from './testing/iid-fixtures';
 
 test('I-2: a legacy ladder remains absent and logs once per adapter', () => {
@@ -214,8 +217,8 @@ describe('KG enrichment core', () => {
 		]);
 	});
 
-	test('builds classified input from structured document data', () => {
-		const plan = deriveEnrichmentPlan({
+	const musicRecordingPlan = (context: string) =>
+		deriveEnrichmentPlan({
 			rawInput: null,
 			classificationResult: {
 				status: 'recognized',
@@ -234,7 +237,7 @@ describe('KG enrichment core', () => {
 					topLevelType: 'object',
 					schemaType: 'MusicRecording',
 					data: {
-						'@context': 'https://schema.org',
+						'@context': context,
 						'@type': 'MusicRecording',
 						name: 'Fixture Track',
 						description: 'Track description',
@@ -245,21 +248,35 @@ describe('KG enrichment core', () => {
 			},
 		});
 
+	test('a document without a schema.org context keeps the stored classification target first', () => {
+		const input = buildClassifiedInputFromPlan(musicRecordingPlan('https://example.com/vocab'));
+		expect(input).toMatchObject({
+			hints: { url: 'https://open.spotify.com/track/123' },
+			jsonLd: { url: 'https://open.spotify.com/track/123' },
+		});
+	});
+
+	test('builds classified input from structured document data', () => {
+		// FR-26: for a schema.org document the stored classification target is
+		// not read; the target is the document's own url (FR-21).
+		const plan = musicRecordingPlan('https://schema.org');
+
 		const input = buildClassifiedInputFromPlan(plan);
+		expect(plan.targetUrl).toBe('https://stale.example/track');
 		expect(input).toMatchObject({
 			atomType: 'song',
 			hints: {
 				name: 'Fixture Track',
 				description: 'Track description',
-				url: 'https://open.spotify.com/track/123',
+				url: 'https://stale.example/track',
 			},
 			jsonLd: {
 				'@type': 'MusicRecording',
 				name: 'Fixture Track',
-				url: 'https://open.spotify.com/track/123',
+				url: 'https://stale.example/track',
 			},
 		});
-		expect(buildEnrichmentCompletionPromotedFields(plan)).toMatchObject({
+		expect(buildEnrichmentCompletionPromotedFields(plan, [], null)).toMatchObject({
 			dataResolved: {
 				'@type': 'MusicRecording',
 				name: 'Fixture Track',
@@ -339,9 +356,10 @@ describe('KG enrichment core', () => {
 				'@type': 'MusicRecording',
 				name: 'Man I Need',
 				url: 'https://open.spotify.com/track/1qbmS6ep2hbBRaEZFpn7BX',
-				sameAs: ['https://open.spotify.com/track/1qbmS6ep2hbBRaEZFpn7BX'],
 			},
 		});
+		// FR-26: providers never receive a schema.org document's own sameAs.
+		expect(input?.jsonLd).not.toHaveProperty('sameAs');
 		expect(getArtifactTypeAllowListForEnrichmentPlan(plan)).toEqual([
 			'opengraph',
 			'favicon',
@@ -407,24 +425,28 @@ describe('KG enrichment core', () => {
 			plugins: ['openlibrary'],
 			identifiers: { isbn: '9780684832722' },
 		});
-		expect(buildEnrichmentCompletionPromotedFields(plan)).toBeUndefined();
+		expect(buildEnrichmentCompletionPromotedFields(plan, [], null)).toBeUndefined();
 		expect(
-			buildEnrichmentCompletionPromotedFields(plan, [
-				{
-					artifact_type: 'openlibrary',
-					data: {
-						title: 'The Sovereign Individual',
-						authors: ['James Dale Davidson', 'William Rees-Mogg'],
-						coverUrl: 'https://covers.example/gatsby.jpg',
+			buildEnrichmentCompletionPromotedFields(
+				plan,
+				[
+					{
+						artifact_type: 'openlibrary',
+						data: {
+							title: 'The Sovereign Individual',
+							authors: ['James Dale Davidson', 'William Rees-Mogg'],
+							coverUrl: 'https://covers.example/gatsby.jpg',
+						},
+						meta: {
+							pluginId: 'openlibrary',
+							provider: 'openlibrary',
+							fetchedAt: '2026-08-12T00:00:00.000Z',
+							sourceUrl: 'https://openlibrary.org/books/OL7721520M',
+						},
 					},
-					meta: {
-						pluginId: 'openlibrary',
-						provider: 'openlibrary',
-						fetchedAt: '2026-08-12T00:00:00.000Z',
-						sourceUrl: 'https://openlibrary.org/books/OL7721520M',
-					},
-				},
-			])
+				],
+				null
+			)
 		).toMatchObject({
 			dataResolved: {
 				name: 'The Sovereign Individual',
@@ -903,4 +925,312 @@ test('conflicts between primary targets still throw when aliases are present', (
 			})
 		)
 	).toThrow('conflicting values');
+});
+
+const HANDOFF = join(import.meta.dir, '../../../../tests/fixtures/legacy-mainnet/handoff');
+type FixtureCase = {
+	name: string;
+	rawInput: string | null;
+	parseResult: CompactParseResult;
+	storedClassificationTargetUrl?: string | null;
+};
+const fixtures = (await Bun.file(join(HANDOFF, 'cases.json')).json()) as Record<
+	'targets' | 'handoff' | 'parity',
+	FixtureCase[]
+> & {
+	cid: string;
+	identityPlan: {
+		parseResult: CompactParseResult;
+		classificationResult: Parameters<typeof deriveEnrichmentPlan>[0]['classificationResult'];
+		artifacts: Parameters<typeof buildEnrichmentCompletionPromotedFields>[1];
+	};
+};
+type Snapshot = { enrichmentPlan: unknown; classifiedInput: unknown };
+const mainSnapshots = (await Bun.file(join(HANDOFF, 'main-snapshots.json')).json()) as Record<
+	'targets' | 'handoff' | 'parity',
+	Record<string, Snapshot>
+> & { identityPlan: { plan: unknown; promotedFields: unknown } };
+const asJson = (value: unknown) => JSON.parse(JSON.stringify(value));
+const withoutClassifiedAt = (input: ReturnType<typeof buildClassifiedInputFromPlan>) =>
+	input ? asJson({ ...input, source: { ...input.source, classifiedAt: '<classifiedAt>' } }) : input;
+
+function plansFor(entry: FixtureCase) {
+	const classification = deriveClassificationPlan({
+		parseResult: entry.parseResult,
+		rawInput: entry.rawInput,
+	});
+	const plan = deriveEnrichmentPlan({
+		parseResult: entry.parseResult,
+		classificationResult: classification.classificationResult,
+		rawInput: entry.rawInput,
+	});
+	return { classification, plan };
+}
+
+describe('AC-26: the enrichment planner and the provider handoff (FR-26)', () => {
+	for (const entry of fixtures.handoff.slice(0, 3)) {
+		test(`${entry.name}: no target, also from a stored classification target`, () => {
+			const { plan } = plansFor(entry);
+			expect(plan.targetUrl).toBeUndefined();
+			const stored = deriveEnrichmentPlan({
+				parseResult: entry.parseResult,
+				classificationResult: {
+					status: 'recognized',
+					source: 'inline_json',
+					targetUrl: entry.storedClassificationTargetUrl as string,
+					targetSource: 'structured_document',
+				},
+				rawInput: entry.rawInput,
+			});
+			expect(stored.targetUrl).toBeUndefined();
+			// On main the stored target (the vocabulary URL or the image) was used.
+			expect(
+				(
+					mainSnapshots.handoff[entry.name] as Snapshot & {
+						enrichmentPlanWithStoredTarget: { targetUrl: string };
+					}
+				).enrichmentPlanWithStoredTarget.targetUrl
+			).toBe(entry.storedClassificationTargetUrl as string);
+			for (const candidate of [plan, stored]) {
+				const input = buildClassifiedInputFromPlan(candidate);
+				expect(input?.jsonLd).not.toHaveProperty('url');
+				expect(input?.jsonLd).not.toHaveProperty('sameAs');
+				expect(input?.hints ?? {}).not.toHaveProperty('url');
+			}
+		});
+	}
+
+	test('a vocabulary url and three sameAs entries hand only the selected target to providers', () => {
+		const entry = fixtures.handoff[3] as FixtureCase;
+		const { plan } = plansFor(entry);
+		expect(plan.targetUrl).toBe('https://first.example/a');
+		const input = buildClassifiedInputFromPlan(plan);
+		expect(input?.jsonLd?.url).toBe('https://first.example/a');
+		expect(input?.hints?.url).toBe('https://first.example/a');
+		expect(input?.jsonLd).not.toHaveProperty('sameAs');
+		expect(input?.jsonLd?.name).toBe('Three sameAs');
+
+		// Persisted values keep the document's own url and all three sameAs.
+		const ownLinks = {
+			url: 'https://schema.org/Thing',
+			sameAs: ['https://schema.org/Person', 'https://first.example/a', 'https://second.example/b'],
+		};
+		const completion = buildParseCompletion({
+			result: entry.parseResult,
+			ipfs: { cid: fixtures.cid, status: 'resolved' },
+		});
+		expect(completion.data.structuredDocument?.data).toMatchObject(ownLinks);
+		expect(completion.promotedFields.dataResolved).toMatchObject(ownLinks);
+		expect(entry.parseResult.structuredDocument?.data).toMatchObject(ownLinks);
+		expect(
+			buildEnrichmentCompletionPromotedFields(plan, [], completion.data)?.dataResolved
+		).toMatchObject(ownLinks);
+	});
+
+	test('a schema.org term atom has no target and no classified input', () => {
+		const parseResult: CompactParseResult = {
+			kind: 'url',
+			normalizedInput: 'https://schema.org/keywords',
+			canonicalId: 'https://schema.org/keywords',
+			remote: { finalUrl: 'https://schema.org/keywords' },
+		};
+		const plan = deriveEnrichmentPlan({
+			parseResult,
+			rawInput: 'https://schema.org/keywords',
+			classificationResult: {
+				status: 'recognized',
+				source: 'raw_input',
+				schemaType: 'DefinedTerm',
+				targetUrl: 'https://schema.org/keywords',
+				targetSource: 'raw_input',
+			},
+		});
+		expect(plan.targetUrl).toBeUndefined();
+		expect(buildClassifiedInputFromPlan(plan)).toBeNull();
+	});
+});
+
+describe('AC-31: planning and the handoff match main outside schema.org targets', () => {
+	test("a resolved Thing with a Wikipedia url targets it and hands providers main's input", () => {
+		const entry = fixtures.parity[0] as FixtureCase;
+		const { plan } = plansFor(entry);
+		expect(plan.targetUrl).toBe('https://en.wikipedia.org/wiki/Ada_Lovelace');
+		expect(withoutClassifiedAt(buildClassifiedInputFromPlan(plan))).toEqual(
+			mainSnapshots.parity[entry.name]?.classifiedInput
+		);
+	});
+
+	for (const entry of fixtures.parity.slice(1)) {
+		test(`${entry.name}: plan and classified input equal main`, () => {
+			const { plan } = plansFor(entry);
+			expect(asJson(plan)).toEqual(mainSnapshots.parity[entry.name]?.enrichmentPlan);
+			expect(withoutClassifiedAt(buildClassifiedInputFromPlan(plan))).toEqual(
+				mainSnapshots.parity[entry.name]?.classifiedInput
+			);
+		});
+	}
+
+	test('the non-schema.org document still hands its sameAs and the URL atom its raw-input target', () => {
+		const [, otherDocument, urlAtom] = fixtures.parity as FixtureCase[];
+		expect(
+			buildClassifiedInputFromPlan(plansFor(otherDocument as FixtureCase).plan)?.jsonLd?.sameAs
+		).toEqual(['https://example.org/alt', 'https://example.org/alt-2']);
+		expect(plansFor(urlAtom as FixtureCase).plan.targetUrl).toBe('https://example.org/article/');
+	});
+});
+
+describe('AC-25: enrichment completion promotes an IPFS document only from a verified parse (FR-20)', () => {
+	const cid = fixtures.cid;
+	const dirty = {
+		'@context': 'https://schema.org/',
+		'@type': 'Person',
+		name: '  Ada  ',
+		description: ' Mathematician ',
+		image: '',
+		url: 'null',
+	};
+	const ipfsResult = (extra: Partial<CompactParseResult>): CompactParseResult => ({
+		kind: 'ipfs',
+		normalizedInput: `ipfs://${cid}`,
+		identifiers: { cid },
+		structuredDocument: {
+			source: 'resolved_ipfs',
+			format: 'jsonld',
+			topLevelType: 'object',
+			schemaType: 'Person',
+			urlCandidates: [],
+			data: dirty,
+		},
+		...extra,
+	});
+	const artifact = {
+		artifact_type: 'wikipedia',
+		data: { title: 'Provider title', extract: 'Provider extract' },
+		meta: { pluginId: 'wikipedia', provider: 'wikipedia', fetchedAt: '2026-12-04T00:00:00.000Z' },
+	};
+	const identity = {
+		raw: `ipfs://${cid}`,
+		canonical: `int:ipfs:${cid}`,
+		scheme: 'ipfs',
+		value: cid,
+		anchorEligible: true,
+		provenance: { producer: 'adapter', version: 'test' },
+	};
+	const planFor = (parseResult: CompactParseResult, withIdentity = false) =>
+		deriveEnrichmentPlan({
+			parseResult,
+			rawInput: `ipfs://${cid}`,
+			classificationResult: {
+				status: 'recognized',
+				source: 'resolved_ipfs',
+				schemaType: 'Person',
+				...(withIdentity ? { identity } : {}),
+			},
+		});
+
+	const unverified: [string, CompactParseResult][] = [
+		['a previous-shape result with no ipfs field', ipfsResult({})],
+		['ipfs.status pending', ipfsResult({ ipfs: { cid, status: 'pending' }, revision: 4 })],
+		[
+			'ipfs.status unavailable',
+			ipfsResult({ ipfs: { cid, status: 'unavailable', reason: 'not_found' }, revision: 4 }),
+		],
+		[
+			'ipfs.status rejected',
+			ipfsResult({ ipfs: { cid, status: 'rejected', reason: 'path_unsupported' }, revision: 4 }),
+		],
+		[
+			'a structured document of another source',
+			ipfsResult({
+				ipfs: { cid, status: 'resolved' },
+				revision: 4,
+				structuredDocument: {
+					source: 'resolved_url',
+					format: 'jsonld',
+					topLevelType: 'object',
+					urlCandidates: [],
+					data: dirty,
+				},
+			}),
+		],
+		[
+			'resolved with no structured document',
+			{
+				...ipfsResult({ ipfs: { cid, status: 'resolved' }, revision: 4 }),
+				structuredDocument: undefined,
+			},
+		],
+	];
+	for (const [name, parseResult] of unverified) {
+		test(`${name}: neither field is supplied, with or without an identity plan`, () => {
+			expect(
+				buildEnrichmentCompletionPromotedFields(planFor(parseResult), [artifact], parseResult)
+			).toBeUndefined();
+			expect(
+				buildEnrichmentCompletionPromotedFields(planFor(parseResult, true), [artifact], parseResult)
+			).toBeUndefined();
+		});
+	}
+
+	test('a verified result promotes the normalized document and its name and description', () => {
+		const parseResult = ipfsResult({ ipfs: { cid, status: 'resolved' }, revision: 4 });
+		for (const withIdentity of [false, true]) {
+			const promoted = buildEnrichmentCompletionPromotedFields(
+				planFor(parseResult, withIdentity),
+				[artifact],
+				parseResult
+			);
+			expect(promoted).toEqual({
+				dataResolved: {
+					'@context': 'https://schema.org',
+					'@type': 'Person',
+					name: 'Ada',
+					description: 'Mathematician',
+				},
+				searchText: 'Ada Mathematician',
+			});
+			expect(promoted?.searchText).not.toContain(cid);
+			// The attestation rule: normalizing the stored document yields data_resolved.
+			expect(normalizeLegacyDocument(parseResult.structuredDocument?.data)).toEqual(
+				promoted?.dataResolved
+			);
+		}
+		expect(parseResult.structuredDocument?.data).toEqual(dirty);
+	});
+
+	test('a structured-document promotion of another kind is normalized', () => {
+		const parseResult: CompactParseResult = {
+			kind: 'json',
+			normalizedInput: JSON.stringify(dirty),
+			structuredDocument: {
+				source: 'inline_json',
+				format: 'jsonld',
+				topLevelType: 'object',
+				urlCandidates: [],
+				data: dirty,
+			},
+		};
+		const promoted = buildEnrichmentCompletionPromotedFields(
+			deriveEnrichmentPlan({
+				parseResult,
+				rawInput: null,
+				classificationResult: { status: 'recognized', source: 'inline_json' },
+			}),
+			[],
+			parseResult
+		);
+		expect(promoted?.dataResolved).not.toHaveProperty('image');
+		expect(promoted?.dataResolved).not.toHaveProperty('url');
+		expect(promoted?.searchText).toBe('Ada Mathematician');
+	});
+
+	test('a non-IPFS identity plan with no structured document promotes what main promoted', () => {
+		const { parseResult, classificationResult, artifacts } = fixtures.identityPlan;
+		const plan = deriveEnrichmentPlan({ parseResult, classificationResult, rawInput: null });
+		expect(asJson(plan)).toEqual(mainSnapshots.identityPlan.plan);
+		expect(asJson(buildEnrichmentCompletionPromotedFields(plan, artifacts, parseResult))).toEqual(
+			mainSnapshots.identityPlan.promotedFields
+		);
+		expect(buildEnrichmentCompletionPromotedFields(plan, [], parseResult)).toBeUndefined();
+	});
 });

@@ -1,0 +1,22 @@
+{
+	"rule": 2,
+	"description": "A top-level key whose value is JSON null is removed. A null inside an array is kept.",
+	"cases": [
+		{
+			"input": {
+				"@context": "https://schema.org",
+				"@type": "Thing",
+				"name": "Ada",
+				"alternateName": null,
+				"description": null,
+				"sameAs": ["https://example.com/ada", null]
+			},
+			"expected": {
+				"@context": "https://schema.org",
+				"@type": "Thing",
+				"name": "Ada",
+				"sameAs": ["https://example.com/ada", null]
+			}
+		}
+	]
+}

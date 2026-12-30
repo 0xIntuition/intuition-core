@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	completeNodeEnrichmentStageWithArtifacts,
 	completeNodeProcessingStage,
+	requeueNodeProcessingStage,
 } from './processing';
 import type { KgActionDb } from './types';
 
@@ -309,4 +310,131 @@ test.each([
 	});
 	expect(events).toEqual(['begin', 'update', 'delete', 'commit']);
 	expect(aliases).toEqual([]);
+});
+
+describe('requeue row lock', () => {
+	const nodeId = `0x${'44'.repeat(32)}`;
+	type LockedRow = {
+		parseStatus: string;
+		parseLeaseExpiresAt: Date | null;
+		classificationStatus: string;
+		classificationLeaseExpiresAt: Date | null;
+		enrichmentStatus: string;
+		enrichmentLeaseExpiresAt: Date | null;
+	};
+	const idle: LockedRow = {
+		parseStatus: 'completed',
+		parseLeaseExpiresAt: null,
+		classificationStatus: 'completed',
+		classificationLeaseExpiresAt: null,
+		enrichmentStatus: 'completed',
+		enrichmentLeaseExpiresAt: null,
+	};
+
+	function lockingDb(locked: LockedRow | undefined) {
+		const events: string[] = [];
+		const tx = {
+			select() {
+				return {
+					from() {
+						return {
+							where() {
+								return {
+									async for(strength: string) {
+										events.push(`select for ${strength}`);
+										return locked ? [{ id: nodeId, ...locked }] : [];
+									},
+								};
+							},
+						};
+					},
+				};
+			},
+			update() {
+				return {
+					set() {
+						events.push('update');
+						return {
+							where() {
+								return {
+									async returning() {
+										return locked ? [{ id: nodeId }] : [];
+									},
+								};
+							},
+						};
+					},
+				};
+			},
+		} as unknown as KgActionDb;
+		const db = {
+			async transaction<T>(run: (transaction: KgActionDb) => Promise<T>): Promise<T> {
+				events.push('begin');
+				const result = await run(tx);
+				events.push('commit');
+				return result;
+			},
+		} as unknown as KgActionDb;
+		return { db, events };
+	}
+
+	test('locks the node row before the lease check, inside the reset transaction', async () => {
+		const { db, events } = lockingDb(idle);
+		await requeueNodeProcessingStage(db, { stage: 'parse', nodeId, reason: 'test' });
+		expect(events).toEqual(['begin', 'select for update', 'update', 'commit']);
+	});
+
+	test('refuses on a live lease of a cascaded stage, read from the locked row', async () => {
+		const { db, events } = lockingDb({
+			...idle,
+			classificationStatus: 'processing',
+			classificationLeaseExpiresAt: new Date(Date.now() + 60_000),
+		});
+		await expect(
+			requeueNodeProcessingStage(db, { stage: 'parse', nodeId, reason: 'test' })
+		).rejects.toThrow('valid lease');
+		expect(events).toEqual(['begin', 'select for update']);
+	});
+
+	test('ignores an expired lease, a stage outside the cascade and, with force, a live one', async () => {
+		const expired = lockingDb({
+			...idle,
+			enrichmentStatus: 'processing',
+			enrichmentLeaseExpiresAt: new Date(Date.now() - 1),
+		});
+		await requeueNodeProcessingStage(expired.db, { stage: 'parse', nodeId, reason: 'test' });
+		expect(expired.events).toContain('update');
+
+		const upstream = lockingDb({
+			...idle,
+			parseStatus: 'processing',
+			parseLeaseExpiresAt: new Date(Date.now() + 60_000),
+		});
+		await requeueNodeProcessingStage(upstream.db, {
+			stage: 'classification',
+			nodeId,
+			reason: 'test',
+		});
+		expect(upstream.events).toContain('update');
+
+		const forced = lockingDb({
+			...idle,
+			parseStatus: 'processing',
+			parseLeaseExpiresAt: new Date(Date.now() + 60_000),
+		});
+		await requeueNodeProcessingStage(forced.db, {
+			stage: 'parse',
+			nodeId,
+			reason: 'test',
+			force: true,
+		});
+		expect(forced.events).toEqual(['begin', 'select for update', 'update', 'commit']);
+	});
+
+	test('a missing node is still not found', async () => {
+		const { db } = lockingDb(undefined);
+		await expect(
+			requeueNodeProcessingStage(db, { stage: 'parse', nodeId, reason: 'test' })
+		).rejects.toThrow('Node not found.');
+	});
 });

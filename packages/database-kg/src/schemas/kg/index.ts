@@ -3,6 +3,7 @@ export * from './adjacency';
 export * from './api_keys';
 export * from './artifacts';
 export * from './events';
+export * from './ipfs_documents';
 export * from './node_contexts';
 export * from './node_identifiers';
 export * from './node_urls';

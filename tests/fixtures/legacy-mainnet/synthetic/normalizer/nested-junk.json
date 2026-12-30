@@ -1,0 +1,24 @@
+{
+	"description": "AC-23 nested clause: top-level junk is removed, junk inside a nested object and a nested array is kept unchanged.",
+	"cases": [
+		{
+			"input": {
+				"@context": "https://schema.org",
+				"@type": "Thing",
+				"name": "Ada",
+				"description": "",
+				"image": " null ",
+				"alternateName": null,
+				"author": { "name": "null", "email": "", "url": null, "jobTitle": "undefined" },
+				"keywords": ["", "null", "undefined", null]
+			},
+			"expected": {
+				"@context": "https://schema.org",
+				"@type": "Thing",
+				"name": "Ada",
+				"author": { "name": "null", "email": "", "url": null, "jobTitle": "undefined" },
+				"keywords": ["", "null", "undefined", null]
+			}
+		}
+	]
+}

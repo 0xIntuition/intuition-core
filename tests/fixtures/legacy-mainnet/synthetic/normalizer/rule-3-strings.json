@@ -1,0 +1,29 @@
+{
+	"rule": 3,
+	"description": "Top-level strings are trimmed; \"\", \"null\" and \"undefined\" (exact, after trimming) remove the key. Other casings, numbers, booleans and @type are kept as they are.",
+	"cases": [
+		{
+			"input": {
+				"@context": "https://schema.org",
+				"@type": " Thing ",
+				"name": "  Ada  ",
+				"description": "",
+				"alternateName": " null ",
+				"disambiguatingDescription": "undefined",
+				"keywords": "NULL",
+				"slogan": "\tnull is a word\n",
+				"position": 42,
+				"isFamilyFriendly": false
+			},
+			"expected": {
+				"@context": "https://schema.org",
+				"@type": " Thing ",
+				"name": "Ada",
+				"keywords": "NULL",
+				"slogan": "null is a word",
+				"position": 42,
+				"isFamilyFriendly": false
+			}
+		}
+	]
+}

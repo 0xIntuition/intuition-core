@@ -287,7 +287,12 @@ export async function runKgEnrichmentWorker(input: {
 				return;
 			}
 			const diagnostics = boundEnrichmentDiagnostics(enrichment);
-			const promotedFields = buildEnrichmentCompletionPromotedFields(plan, enrichment.artifacts);
+			// FR-20: decided from the parse result this claim returned, and nothing else.
+			const promotedFields = buildEnrichmentCompletionPromotedFields(
+				plan,
+				enrichment.artifacts,
+				parseResult
+			);
 			await input.circuits.database.execute(() =>
 				completeNodeEnrichmentStageWithArtifacts(input.db, {
 					nodeId: claimed.id,

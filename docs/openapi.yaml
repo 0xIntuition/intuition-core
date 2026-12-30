@@ -703,6 +703,38 @@ components:
           type: string
         enrichmentStatus:
           type: string
+        display:
+          $ref: "#/components/schemas/AtomDisplay"
+    AtomDisplay:
+      type: object
+      additionalProperties: false
+      description: |
+        Display values derived from `dataResolved`. Returned only when the node
+        sets `API_ATOM_SEMANTIC_READS_ENABLED=true`, and omitted when the atom has
+        no usable name, description or image. A string that trims to `""`,
+        `"null"` or `"undefined"` counts as absent.
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        image:
+          type: string
+          description: |
+            An image URL a client can load. An `http`, `https` or `data:image/`
+            value is returned as stored. An `ipfs://<cid>[/<path>]` value (also
+            written `ipfs://ipfs/<cid>[/<path>]`) is returned as
+            `<API_IPFS_GATEWAY_BASE_URL>/ipfs/<cid>[/<path>]`, by default on
+            `https://ipfs.io`. Any other value is omitted.
+          examples:
+            - https://ipfs.io/ipfs/bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku/a.png
+        imageUri:
+          type: string
+          description: |
+            The original `ipfs://` value when `image` is a gateway URL built from
+            it. Absent for every other image.
+          examples:
+            - ipfs://bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku/a.png
     Atom:
       allOf:
         - $ref: "#/components/schemas/AtomListItem"
@@ -822,6 +854,8 @@ components:
           type: string
         rawType:
           type: string
+        display:
+          $ref: "#/components/schemas/AtomDisplay"
     ExpandedTriple:
       allOf:
         - $ref: "#/components/schemas/Triple"

@@ -1,3 +1,5 @@
+import { matchSchemaOrgTerm } from '@0xintuition/atom-classification';
+import { isAbsoluteHttpUrl, isSchemaOrgDocument, normalizeLegacyDocument } from './legacy-document';
 import type { CompactParseResult } from './parse';
 
 export type StructuredTargetSource =
@@ -11,9 +13,45 @@ export type StructuredTarget = {
 	source: StructuredTargetSource | undefined;
 };
 
+/**
+ * True when the parse result's structured document is a schema.org document
+ * (FR-19). For such a document FR-21 is the only source of a target, in both
+ * planners: no classification-result, raw-input or remote-final-URL fallback.
+ */
+export function isSchemaOrgStructuredDocument(
+	structuredDocument: CompactParseResult['structuredDocument'] | undefined
+): boolean {
+	return isSchemaOrgDocument(structuredDocument?.data);
+}
+
+/**
+ * True when `input` (trimmed) is a schema.org vocabulary term URL such as
+ * `https://schema.org/keywords` (FR-23). Such an atom never has a fetch or
+ * enrichment target.
+ */
+export function isSchemaOrgTermInput(input: string | null | undefined): boolean {
+	return typeof input === 'string' && matchSchemaOrgTerm(input) !== undefined;
+}
+
+/**
+ * Selects the structured document's fetch and enrichment target.
+ *
+ * For a schema.org document (FR-21): the first valid, non-vocabulary
+ * `http(s)` URL of the normalized `url`, then of the normalized `sameAs`
+ * (a string or an array, in order; entries that are not strings are passed
+ * over). "Valid" is an absolute `http(s)` URL after trimming; "non-vocabulary"
+ * is a URL `matchSchemaOrgTerm` does not match. No other field supplies a
+ * target and `urlCandidates` is not read. Every other document keeps the
+ * selection it had before.
+ */
 export function resolveStructuredDocumentTarget(
 	structuredDocument: CompactParseResult['structuredDocument'] | undefined
 ): StructuredTarget {
+	const documentData = structuredDocument?.data;
+	if (isSchemaOrgDocument(documentData)) {
+		return resolveSchemaOrgDocumentTarget(normalizeLegacyDocument(documentData));
+	}
+
 	const candidate = structuredDocument?.urlCandidates.find((entry) => isHttpUrl(entry.url));
 	if (candidate) {
 		return {
@@ -42,11 +80,40 @@ export function resolveStructuredDocumentTarget(
 	return { url: undefined, source: undefined };
 }
 
+function resolveSchemaOrgDocumentTarget(document: Record<string, unknown>): StructuredTarget {
+	const url = firstTargetUrl(document.url);
+	if (url) {
+		return { url, source: 'structured_document' };
+	}
+	const sameAs = firstTargetUrl(document.sameAs);
+	if (sameAs) {
+		return { url: sameAs, source: 'structured_document_same_as' };
+	}
+	return { url: undefined, source: undefined };
+}
+
+function firstTargetUrl(value: unknown): string | undefined {
+	for (const entry of Array.isArray(value) ? value : [value]) {
+		if (typeof entry !== 'string') {
+			continue;
+		}
+		const trimmed = entry.trim();
+		if (isAbsoluteHttpUrl(trimmed) && !matchSchemaOrgTerm(trimmed)) {
+			return trimmed;
+		}
+	}
+	return undefined;
+}
+
 export function resolveFallbackUrl(
 	parseResult: CompactParseResult | null,
 	rawInput: string | null
 ): string | undefined {
 	if (parseResult?.kind !== 'url') {
+		return undefined;
+	}
+	// A schema.org vocabulary term atom has no fallback target (FR-23).
+	if (isSchemaOrgTermInput(rawInput ?? parseResult.normalizedInput)) {
 		return undefined;
 	}
 	if (parseResult.remote?.finalUrl && isHttpUrl(parseResult.remote.finalUrl)) {

@@ -14,6 +14,7 @@ import {
 	releaseClaimedProcessingStageLeases,
 } from '@0xintuition/database-kg/actions';
 import {
+	buildDefinedTermPromotedFields,
 	deriveClassificationPlan,
 	deriveClassificationResultFromRuntime,
 	deriveIidClassificationResult,
@@ -179,6 +180,11 @@ export async function runKgClassificationWorker(input: {
 			// The adapter owns admission for every scheme, including typed/plain WD.
 			const primary = classificationResult.identityRungs?.primary;
 			const promoteIid = claimed.iid === null && primary;
+			// A schema.org vocabulary term promotes its DefinedTerm document (FR-23).
+			const definedTerm = buildDefinedTermPromotedFields({
+				rawInput: rawInput ?? parseResult?.normalizedInput ?? null,
+				classificationResult,
+			});
 
 			const completion = {
 				stage: 'classification' as const,
@@ -188,6 +194,7 @@ export async function runKgClassificationWorker(input: {
 				promotedFields: {
 					classificationType: resolveClassificationType(classificationResult),
 					...(promoteIid && primary ? { iid: primary.iid } : {}),
+					...(definedTerm ?? {}),
 				},
 			};
 			await input.circuits.database.execute(() =>

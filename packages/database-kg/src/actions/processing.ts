@@ -415,23 +415,35 @@ export async function requeueNodeProcessingStage(
 		: [input.stage];
 
 	return inKgTransaction(db, async (tx) => {
+		// Lock the node row before the lease check. A stage claim is a single
+		// UPDATE on this row, so it either committed before the lock (and the
+		// check below sees its lease) or waits for the reset to commit and then
+		// re-evaluates its prerequisites against the reset row.
+		const [locked] = await tx
+			.select({
+				id: nodes.id,
+				parseStatus: nodes.parseStatus,
+				parseLeaseExpiresAt: nodes.parseLeaseExpiresAt,
+				classificationStatus: nodes.classificationStatus,
+				classificationLeaseExpiresAt: nodes.classificationLeaseExpiresAt,
+				enrichmentStatus: nodes.enrichmentStatus,
+				enrichmentLeaseExpiresAt: nodes.enrichmentLeaseExpiresAt,
+			})
+			.from(nodes)
+			.where(eq(nodes.id, nodeId))
+			.for('update');
 		const now = new Date();
 
-		if (!force) {
-			const stagesToCheck: NodeProcessingStage[] = stagesToReset;
-			const checkFilters = stagesToCheck.map((stage) => {
+		if (!force && locked) {
+			const activeLease = stagesToReset.some((stage) => {
 				const fields = stageFields(stage);
-				return and(
-					eq(fields.statusColumn, 'processing'),
-					sql`${fields.leaseExpiresAtColumn} IS NOT NULL`,
-					gte(fields.leaseExpiresAtColumn, now)
+				const leaseExpiresAt = locked[fields.leaseExpiresAtKey];
+				return (
+					locked[fields.statusKey] === 'processing' &&
+					leaseExpiresAt !== null &&
+					leaseExpiresAt.getTime() >= now.getTime()
 				);
 			});
-			const [activeLease] = await tx
-				.select({ id: nodes.id })
-				.from(nodes)
-				.where(and(eq(nodes.id, nodeId), or(...checkFilters)))
-				.limit(1);
 			if (activeLease) {
 				throw invalidInput(
 					`Cannot requeue node ${nodeId}: stage ${input.stage} (or a downstream stage) is currently being processed with a valid lease. Pass force: true to override.`

@@ -1,0 +1,18 @@
+{
+	"rule": 1,
+	"description": "@context becomes https://schema.org. Matching trims the value and removes one trailing slash; http and https both match.",
+	"cases": [
+		{
+			"input": { "@context": " http://schema.org/ ", "@type": "Thing", "name": "Ada" },
+			"expected": { "@context": "https://schema.org", "@type": "Thing", "name": "Ada" }
+		},
+		{
+			"input": { "name": "Ada", "@context": "https://schema.org/", "@type": "Person" },
+			"expected": { "name": "Ada", "@context": "https://schema.org", "@type": "Person" }
+		},
+		{
+			"input": { "@context": "https://schema.org", "@type": "Thing" },
+			"expected": { "@context": "https://schema.org", "@type": "Thing" }
+		}
+	]
+}

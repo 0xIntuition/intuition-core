@@ -1,0 +1,8 @@
+{
+	"description": "A single-block dag-pb UnixFS File whose Data is the raw fixture document, with filesize equal to its length. The same block under a CIDv0 and a CIDv1.",
+	"cid": "QmNtjqp78QMuYRdMitb2yzfPfopSLEPThzrLPKpMC3MXsD",
+	"cidV1": "bafybeiaihbr37iaz5ihijz5gukod4bz37ciuwouiznrxv2caozyb4sofha",
+	"codec": "dag-pb",
+	"blockBase64": "CosBCAISgwF7IkBjb250ZXh0IjoiaHR0cHM6Ly9zY2hlbWEub3JnLyIsIkB0eXBlIjoiVGhpbmciLCJuYW1lIjoiICBBZGEgICIsImRlc2NyaXB0aW9uIjoiIiwiaW1hZ2UiOiJudWxsIiwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9hZGEifRiDAQ==",
+	"documentBase64": "eyJAY29udGV4dCI6Imh0dHBzOi8vc2NoZW1hLm9yZy8iLCJAdHlwZSI6IlRoaW5nIiwibmFtZSI6IiAgQWRhICAiLCJkZXNjcmlwdGlvbiI6IiIsImltYWdlIjoibnVsbCIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYWRhIn0="
+}
