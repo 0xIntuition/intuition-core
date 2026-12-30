@@ -12,7 +12,7 @@
 		"clean": "git clean -xdf .cache .turbo dist node_modules"
 	},
 	"dependencies": {
-		"@0xintuition/atom-enrichment": "0.1.1",
+		"@0xintuition/atom-enrichment": "0.1.2-alpha.0",
 		"zod": "catalog:"
 	},
 	"devDependencies": {
