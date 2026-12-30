@@ -29,6 +29,8 @@ export type PredicateRefinementStepResult = {
 	/** Completed the eligible circular range, without handling an id twice. */
 	sweepComplete: boolean;
 	selectorTimeouts: number;
+	selectorProbeTimeouts: number;
+	recoveredProbeTimeouts: number;
 	fallbackScanned: number;
 	fallbackComplete: boolean;
 	/** Row budget expired; a pool wait before the first row never consumes it. */
@@ -72,9 +74,15 @@ export async function runPredicateRefinementStep(
 		deferred: 0,
 		sweepComplete: false,
 		selectorTimeouts: 0,
+		selectorProbeTimeouts: 0,
+		recoveredProbeTimeouts: 0,
 		fallbackScanned: 0,
 		fallbackComplete: false,
 		yielded: false,
+	};
+	const finish = () => {
+		if (!input.signal?.aborted) reportDiscoveryDeadlines(input.logger, result, now());
+		return result;
 	};
 	const seen = new Set<string>();
 	const stopped = () => {
@@ -142,14 +150,21 @@ export async function runPredicateRefinementStep(
 	// bounded scan yield does not open the shared database circuit as an outage.
 	async function select(afterId: string | null, beforeId: string | null, limit: number) {
 		return database.execute(async () => {
+			let probeTimeouts = 0;
 			try {
-				return await actions.listPredicateRefinementCandidates(db, {
+				const rows = await actions.listPredicateRefinementCandidates(db, {
 					afterId,
 					beforeId,
 					limit,
 					timeoutMs: PREDICATE_REFINEMENT_SELECTOR_TIMEOUT_MS,
+					onProbeTimeout: () => {
+						probeTimeouts += 1;
+						result.selectorProbeTimeouts += 1;
+					},
 					...(input.signal ? { signal: input.signal } : {}),
 				});
+				if (!input.signal?.aborted) result.recoveredProbeTimeouts += probeTimeouts;
+				return rows;
 			} catch (error) {
 				if (!isPredicateRefinementTimeout(error)) throw error;
 				result.selectorTimeouts += 1;
@@ -157,7 +172,7 @@ export async function runPredicateRefinementStep(
 			}
 		});
 	}
-	if (stopped()) return result;
+	if (stopped()) return finish();
 	const start = cursor.afterId;
 	let timedOut = false;
 	for (const [afterId, beforeId] of start === null
@@ -169,7 +184,7 @@ export async function runPredicateRefinementStep(
 		if (stopped()) break;
 		const limit = PREDICATE_REFINEMENT_BATCH - result.scanned;
 		const rows = await select(afterId ?? null, beforeId ?? null, limit);
-		if (input.signal?.aborted) return result;
+		if (input.signal?.aborted) return finish();
 		if (rows === null) {
 			timedOut = true;
 			break;
@@ -181,7 +196,7 @@ export async function runPredicateRefinementStep(
 		if (start === null || beforeId === start) result.sweepComplete = true;
 	}
 	if (!timedOut || input.signal?.aborted || result.scanned >= PREDICATE_REFINEMENT_BATCH)
-		return result;
+		return finish();
 	if (deadline !== undefined && now() >= deadline) result.yielded = true;
 	const limit = PREDICATE_REFINEMENT_BATCH - result.scanned;
 	const page = await database.execute(async () => {
@@ -198,7 +213,7 @@ export async function runPredicateRefinementStep(
 			return null;
 		}
 	});
-	if (!page || input.signal?.aborted) return result;
+	if (!page || input.signal?.aborted) return finish();
 	cursor.throughId = page.throughId;
 	// Reserve independent fallback work even if a wrapped selector or its pool
 	// wait exhausted the primary row budget. Share the total 200-row cap.
@@ -212,5 +227,64 @@ export async function runPredicateRefinementStep(
 		cursor.throughId = null;
 		result.fallbackComplete = true;
 	}
-	return result;
+	return finish();
+}
+
+type DeadlineBucket = {
+	lastAt?: number;
+	calls: number;
+	total: number;
+	probes: number;
+	recovered: number;
+	noProgress: number;
+	fallback: number;
+};
+const deadlineWarnings = new WeakMap<
+	IpfsResolveStepDeps['logger'],
+	Partial<Record<'deferred' | 'recovered', DeadlineBucket>>
+>();
+/** Two fixed classes, at most one aggregate warning/minute/class/logger. No atom payloads. */
+function reportDiscoveryDeadlines(
+	logger: IpfsResolveStepDeps['logger'],
+	result: PredicateRefinementStepResult,
+	at: number
+): void {
+	if (result.selectorTimeouts === 0 && result.selectorProbeTimeouts === 0) return;
+	const outcome = result.selectorTimeouts > 0 ? 'deferred' : 'recovered';
+	const state = deadlineWarnings.get(logger) ?? {};
+	const bucket = state[outcome] ?? {
+		calls: 0,
+		total: 0,
+		probes: 0,
+		recovered: 0,
+		noProgress: 0,
+		fallback: 0,
+	};
+	bucket.calls += 1;
+	bucket.total += result.selectorTimeouts;
+	bucket.probes += result.selectorProbeTimeouts;
+	bucket.recovered += result.recoveredProbeTimeouts;
+	bucket.noProgress += Number(result.selectorTimeouts > 0 && result.scanned === 0);
+	bucket.fallback += result.fallbackScanned;
+	state[outcome] = bucket;
+	deadlineWarnings.set(logger, state);
+	if (bucket.lastAt !== undefined && at - bucket.lastAt < 60_000) return;
+	logger.warn('kg predicate discovery deadline summary', {
+		outcome,
+		calls: bucket.calls,
+		selectorTimeouts: bucket.total,
+		probeTimeouts: bucket.probes,
+		recoveredProbeTimeouts: bucket.recovered,
+		noProgressCalls: bucket.noProgress,
+		fallbackScanned: bucket.fallback,
+	});
+	state[outcome] = {
+		lastAt: at,
+		calls: 0,
+		total: 0,
+		probes: 0,
+		recovered: 0,
+		noProgress: 0,
+		fallback: 0,
+	};
 }

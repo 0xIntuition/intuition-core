@@ -54,6 +54,7 @@ export async function listPredicateRefinementCandidates(
 		beforeId?: string | null;
 		timeoutMs?: number;
 		signal?: AbortSignal;
+		onProbeTimeout?: () => void;
 	} = {}
 ): Promise<PredicateRefinementCandidate[]> {
 	const limit = input.limit ?? PREDICATE_REFINEMENT_BATCH;
@@ -104,26 +105,36 @@ export async function listPredicateRefinementCandidates(
 			 ORDER BY n.id LIMIT ${limit})
 		)
 		SELECT id, name FROM eligible ORDER BY id LIMIT ${limit}`);
-	// Sparse lazy predicates and sparse names need opposite join directions.
-	// Give adaptive discovery at most 500ms, then use the remaining SQL
-	// budget for a predicate-leading probe if its plan proved expensive. Each timeout rolls back its own
-	// transaction/savepoint before the next probe; pool waits consume neither.
-	let rows: { id: string; name: string }[];
+	// Do not plan the adaptive/JIT branch for an ordinary small registry.
+	// All probes share the caller's SQL allowance, with independent savepoints:
+	// 25ms predicate-first, up to 500ms adaptive, then any remainder as retry.
+	let rows: { id: string; name: string }[] = [];
 	if (input.timeoutMs === undefined) rows = [...(await predicatesFirst(db))];
 	else {
-		const firstBudget = Math.min(500, input.timeoutMs);
-		try {
-			rows = [
-				...(await inKgTransaction(db, (tx) => withPredicateTimeout(tx, firstBudget, adaptive))),
-			];
-		} catch (error) {
-			if (!isPredicateRefinementTimeout(error) || input.timeoutMs <= firstBudget) throw error;
-			if (input.signal?.aborted) return [];
-			rows = [
-				...(await inKgTransaction(db, (tx) =>
-					withPredicateTimeout(tx, input.timeoutMs! - firstBudget, predicatesFirst)
-				)),
-			];
+		let remaining = input.timeoutMs;
+		const short = Math.min(25, remaining);
+		remaining -= short;
+		const middle = Math.min(500, remaining);
+		remaining -= middle;
+		const probes = [
+			{ budget: short, query: predicatesFirst },
+			{ budget: middle, query: adaptive },
+			{ budget: remaining, query: predicatesFirst },
+		].filter((probe) => probe.budget > 0);
+		for (const [index, probe] of probes.entries()) {
+			try {
+				rows = [
+					...(await inKgTransaction(db, (tx) =>
+						withPredicateTimeout(tx, probe.budget, probe.query)
+					)),
+				];
+				break;
+			} catch (error) {
+				if (!isPredicateRefinementTimeout(error)) throw error;
+				input.onProbeTimeout?.();
+				if (input.signal?.aborted) return [];
+				if (index === probes.length - 1) throw error;
+			}
 		}
 	}
 	return [...rows].map((row) => ({ id: row.id, name: row.name.trim() }));

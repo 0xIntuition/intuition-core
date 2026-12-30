@@ -51,6 +51,8 @@ describe('predicate step (FR-27)', () => {
 		});
 		expect(result).toEqual({
 			selectorTimeouts: 0,
+			selectorProbeTimeouts: 0,
+			recoveredProbeTimeouts: 0,
 			fallbackScanned: 0,
 			fallbackComplete: false,
 			yielded: false,
@@ -105,7 +107,15 @@ describe('predicate step (FR-27)', () => {
 			database: database(),
 			logger: capture().logger,
 		});
-		expect(seen).toEqual([{ limit: 200, afterId: null, beforeId: null, timeoutMs: 800 }]);
+		expect(seen).toEqual([
+			{
+				limit: 200,
+				afterId: null,
+				beforeId: null,
+				timeoutMs: 800,
+				onProbeTimeout: expect.any(Function),
+			},
+		]);
 	});
 
 	test('a slug conflict leaves the row lazy, is counted and not logged as refined', async () => {
@@ -352,8 +362,20 @@ describe('prompt discovery rotation and bounded fallback', () => {
 		expect(calls).toEqual([OTHER, HAS_TYPE]);
 		expect(new Set(calls).size).toBe(calls.length);
 		expect(ranges).toEqual([
-			{ afterId: `0xa7${'0'.repeat(62)}`, beforeId: null, limit: 200, timeoutMs: 800 },
-			{ afterId: null, beforeId: `0xa7${'0'.repeat(62)}`, limit: 199, timeoutMs: 800 },
+			{
+				afterId: `0xa7${'0'.repeat(62)}`,
+				beforeId: null,
+				limit: 200,
+				timeoutMs: 800,
+				onProbeTimeout: expect.any(Function),
+			},
+			{
+				afterId: null,
+				beforeId: `0xa7${'0'.repeat(62)}`,
+				limit: 199,
+				timeoutMs: 800,
+				onProbeTimeout: expect.any(Function),
+			},
 		]);
 	});
 
@@ -526,4 +548,112 @@ test('legacy stateless step callers retain prompt discovery for a sole sparse el
 			})
 		).refined
 	).toBe(1);
+});
+
+describe('payload-free deadline observability', () => {
+	test('repeated total no-progress timeouts emit a rate-limited aggregate without atom data', async () => {
+		const kg = createInMemoryIpfsResolveKg();
+		const { logger, entries } = capture();
+		let clock = 0;
+		const timeout = () =>
+			Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+		const actions = {
+			...kg.actions,
+			listPredicateRefinementCandidates: async (
+				_db: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>[0],
+				input: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>[1]
+			) => {
+				input?.onProbeTimeout?.();
+				throw timeout();
+			},
+			listPredicateRefinementPage: async () => {
+				throw timeout();
+			},
+		};
+		const input = {
+			db: kg.db,
+			actions,
+			database: database(),
+			logger,
+			cursor: { afterId: null, throughId: null },
+			now: () => clock,
+		};
+		expect(await runPredicateRefinementStep(input)).toMatchObject({
+			scanned: 0,
+			selectorTimeouts: 2,
+			selectorProbeTimeouts: 1,
+			recoveredProbeTimeouts: 0,
+		});
+		await runPredicateRefinementStep(input);
+		expect(entries).toHaveLength(1);
+		clock = 60_001;
+		await runPredicateRefinementStep(input);
+		expect(entries).toHaveLength(2);
+		expect(entries[1]?.context).toEqual({
+			outcome: 'deferred',
+			calls: 2,
+			selectorTimeouts: 4,
+			probeTimeouts: 2,
+			recoveredProbeTimeouts: 0,
+			noProgressCalls: 2,
+			fallbackScanned: 0,
+		});
+		expect(
+			entries.every(
+				(e) => e.level === 'warn' && e.message === 'kg predicate discovery deadline summary'
+			)
+		).toBe(true);
+	});
+
+	test('recovered probes are distinguishable and do not suppress the first total timeout warning', async () => {
+		const kg = createInMemoryIpfsResolveKg();
+		const { logger, entries } = capture();
+		const recovered = {
+			...kg.actions,
+			listPredicateRefinementCandidates: async (
+				_db: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>[0],
+				input: Parameters<KgIpfsResolveActions['listPredicateRefinementCandidates']>[1]
+			) => {
+				input?.onProbeTimeout?.();
+				return [];
+			},
+		};
+		const input = {
+			db: kg.db,
+			database: database(),
+			logger,
+			cursor: { afterId: null, throughId: null },
+			now: () => 0,
+		};
+		expect(await runPredicateRefinementStep({ ...input, actions: recovered })).toMatchObject({
+			selectorTimeouts: 0,
+			selectorProbeTimeouts: 1,
+			recoveredProbeTimeouts: 1,
+		});
+		const blocked = {
+			...recovered,
+			listPredicateRefinementPage: async () => {
+				throw Object.assign(new Error('canceling statement due to statement timeout'), {
+					code: '57014',
+				});
+			},
+			listPredicateRefinementCandidates: async () => {
+				throw Object.assign(new Error('canceling statement due to statement timeout'), {
+					code: '57014',
+				});
+			},
+		};
+		await runPredicateRefinementStep({ ...input, actions: blocked });
+		expect(entries).toHaveLength(2);
+		expect(entries[0]?.context).toMatchObject({
+			outcome: 'recovered',
+			recoveredProbeTimeouts: 1,
+			selectorTimeouts: 0,
+		});
+		expect(entries[1]?.context).toMatchObject({
+			outcome: 'deferred',
+			selectorTimeouts: 2,
+			noProgressCalls: 1,
+		});
+	});
 });

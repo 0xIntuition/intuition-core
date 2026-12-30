@@ -395,3 +395,37 @@ test.if(kgTestServerUrl() !== undefined)(
 		}
 	}
 );
+
+test.if(kgTestServerUrl() !== undefined)(
+	'a small empty registry ignores unrelated named nodes and refines a delayed tail name',
+	async () => {
+		const kg = await createKgTestDatabase();
+		try {
+			await kg.connection
+				.client`INSERT INTO kg.nodes(id,raw_type,data_resolved) SELECT '0x'||lpad(to_hex(i),64,'0'),'json',CASE WHEN i<=60000 THEN '{"name":"unrelated"}'::jsonb ELSE '{}'::jsonb END FROM generate_series(1,60311) i`;
+			await kg.connection
+				.client`INSERT INTO kg.predicates(id,label,slug) SELECT id,id,id FROM kg.nodes WHERE id>${kgTestNodeId(60000)}`;
+			await kg.connection.client`ANALYZE kg.nodes`;
+			await kg.connection.client`ANALYZE kg.predicates`;
+			const input = {
+				db: kg.connection.db,
+				database,
+				logger,
+				cursor: { afterId: null, throughId: null },
+			};
+			for (let i = 0; i < 3; i += 1)
+				expect((await runPredicateRefinementStep(input)).refined).toBe(0);
+			await kg.connection
+				.client`UPDATE kg.nodes SET data_resolved='{"name":"delayed tail"}' WHERE id=${kgTestNodeId(60311)}`;
+			expect((await runPredicateRefinementStep(input)).refined).toBe(1);
+			expect(
+				(
+					await kg.connection
+						.client`SELECT label FROM kg.predicates WHERE id=${kgTestNodeId(60311)}`
+				)[0]?.label
+			).toBe('delayed tail');
+		} finally {
+			await kg.drop();
+		}
+	}
+);
