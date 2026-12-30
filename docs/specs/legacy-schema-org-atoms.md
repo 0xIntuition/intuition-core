@@ -11,13 +11,14 @@ revision: 14
 The package set in FR-5 reconciles the published cancellation fix with Core's
 manifests and lockfile. Local integration evidence does not authorize a release.
 The original FR-27/AC-32 first-tick acceptance criterion remains in force.
-The current bounded-sweep candidate can miss that criterion for a row inserted
-behind its cursor; process restarts can also postpone tail coverage. Those are
-open acceptance gaps, not an approved change to the requirement. The behavior
-and limits below describe the candidate so reviewers can assess it without
-mistaking passing sweep tests for complete FR-27 acceptance. Historical design
-and decision tables retain their original version references; FR-5 is the
-current candidate package contract. Dependency audit findings remain unresolved.
+The optimized eligible-first selector passes the original five sparse PostgreSQL
+cases locally, including V1/V2 tails, insertion and naming behind the cursor.
+That repairs the ordinary first-tick regression; it does not establish arbitrary
+overload fairness or progress through indefinitely repeated early restarts.
+The behavior and limits below preserve the acceptance bar for independent final
+review. Historical decision tables retain their original version references;
+FR-5 is the current candidate package contract. Dependency audit findings and
+the absence of a proven complete V2 rollback release remain unresolved.
 
 ## Problem
 
@@ -1398,48 +1399,54 @@ issues that "Boundary changes" requires before a lane starts.
   refinement wrote; the value it replaced is always the id. No statement,
   command or step in this change reverses a refinement.
 
-**FR-27 candidate behavior and unresolved acceptance gap.** The current selector
-pages at most 200 raw predicates before eligibility filtering, using an ordered
-materialized primary-key page and scalar primary-key name lookups. JavaScript
-`trim()` is the whitespace authority; spaces, tabs, NBSP and the rest of the
-ECMAScript trim set must agree with label validation. Non-lazy, seeded, edited,
-unnamed and refused rows also consume the raw page and advance the cursor.
-Refusal, slug conflict, unchanged and recognized database-deadline deferral are
-separate returned counts; the existing Prometheus counter exposes refined and
-slug-conflict outcomes only.
+**FR-27 optimized candidate behavior and limits.** The selector returns genuinely eligible named lazy predicates before applying
+the 200-row limit. SQL and JavaScript use the same ECMAScript trim set, including
+tabs and NBSP; seeded/manual rows remain protected. A retained eligible cursor
+rotates after handled rows and wraps within the same tick to find names or
+inserts behind it. The public candidate action still returns an array of
+eligible rows; cursor bounds and deadline probes are optional additions.
 
-The resolve-loop owner retains `{afterId, throughId}` across ticks, capturing a
-finite maximum ID per sweep. It advances only after handled rows, wraps after
-the captured population, and revisits behind-cursor inserts/name changes after
-wrap. A handled conflict or deferred lock does not monopolize subsequent pages.
-Unexpected selection/write errors propagate and do not skip failed work.
-Shutdown stops starting rows and observes in-flight writes to commit/rollback;
-the unprocessed suffix remains available. A process restart discards both
-scalars: guarded replay is idempotent, but repeated early restarts can prevent
-later rows being reached. A caller rolling back an outer transaction around a
-whole step must discard/restore its cursor too.
+Timed workers give each eligible range 800 ms of PostgreSQL statement allowance:
+a 25 ms predicate-first probe, an adaptive probe up to 500 ms, and the remaining
+allowance for a predicate-first retry, isolated by transactions/savepoints.
+The adaptive path chooses predicate-first for a small lazy registry and can
+scan nodes first for larger registries. Exhaustion uses a separate raw keyset
+fallback with its own retained cursor/high bound and 100 ms read allowance;
+100 ms is reserved for fallback work. Eligible and fallback processing share
+one 200-row/attempt cap and a bounded seen set, so overlap does not duplicate
+writes. Alternating normal and timed-out ticks retain fallback progress.
+These are logical row/attempt limits, not bounds on physical reads, planner
+work, arbitrary name bytes or Unicode allocations; no new index ships here.
 
-These sweep semantics do **not** satisfy the unchanged AC-32 first-tick promise
-for arbitrary new rows behind the cursor. A durable checkpoint or scheduling
-change would need its own reviewed design; neither is silently assumed here.
-With a stable population of N raw predicates and full 200-row progress per call,
-a sweep takes ceil(N/200) calls, possibly one extra empty call after deletion.
-The unchanged default 10-second cadence implies about 6 h 57 min for 500,000
-rows for the interval component alone; fetch/requeue/step work, backoff,
-partial-budget yields, errors and restart replay add delay. A full predicate
-page alone does not trigger an immediate retick. This is a latency limitation,
-not evidence of production population or an approved first-tick exception.
+The primary monotonic row-work budget is 1,000 ms, starting when selected rows
+become available. Guarded writes respect at most 100 ms statement/lock deadlines,
+remaining budget and stricter caller settings; settings restore on success or
+rollback. Refusals, conflicts and recognized deadline deferrals advance without
+changing those rows. Unknown errors/cancellations propagate. Abort stops new
+rows and observes in-flight writes through commit/rollback. Server timers exclude
+pool/network waits and scheduling, so neither the sum of two eligible-range
+allowances nor these work budgets is a hard end-to-end or shutdown SLA.
+Outer-transaction callers must restore/discard cursors if the whole step rolls back.
 
-The step stops starting rows after a 1,000 ms monotonic work budget. Worker
-queries/updates opt into transaction-local statement/lock timeouts of at most
-100 ms (or smaller remaining budget/stricter caller settings); settings are
-restored on success or rollback. Recognized row deadlines defer until wrap;
-selector and unknown errors remain visible. These server deadlines do not bound
-pool acquisition, network stalls, scheduling or a hard end-to-end shutdown time.
-They do not cancel a query by abandoning its promise. The row limit bounds
-logical records/probes and cursor history, not arbitrary stored-name bytes,
-Unicode processing allocations or physical work on bloated indexes. No name-byte
-policy or new index/migration was introduced by this sweep change.
+Only `label`, `slug`, `updated_at` change on qualifying guarded writes; each
+successful write emits `kg predicate refined`. Returned results distinguish
+refusal/conflict/deferred outcomes, selector/probe timeouts, recovered probes,
+fallback progress and yields. The production logger emits
+`kg predicate discovery deadline summary` immediately for the first deferred
+or recovered deadline class, then aggregates at most once per minute per class
+and logger. Repeated total discovery timeouts include no-progress call and
+fallback counts, without names/atom payloads. Prometheus still exposes only
+refined/conflict outcomes; no new metric or paging alert is installed.
+
+Ordinary sparse eligible names no longer wait for a raw-prefix sweep. Under a
+saturated prefix of eligible conflicts or persistent locks, a 200-attempt tick
+can still leave a later name untouched. Retaining cursors permits subsequent
+progress; repeatedly restarting before that progress can starve the tail.
+Cursors are process-local, replay is idempotent, and there is no durable
+checkpoint or unconditional restart/overload fairness guarantee. A full
+predicate page alone does not trigger an immediate retick; the default
+10-second reconciliation interval, other work and backoff add latency.
+The original FR-27/AC-32 criteria remain unchanged, without an overload waiver.
 
 ### API, metrics and docs (Core)
 
@@ -2245,14 +2252,12 @@ policy or new index/migration was introduced by this sweep change.
   than the start of the tick, and every other row, including the seeded
   row, the edited row and the row with a baseline id, is identical in
   every column, `updated_at` included.
-  Candidate validation must also exercise more than two pages of whitespace
-  refusals/conflicts, a finite sweep under new tail inserts, wrap, behind-cursor
-  naming/insertion, interruption during a committed write, unknown selector/write
-  errors, concurrent owners, lock/statement deadlines and restart replay. Passing
-  these sweep cases does not replace the first-tick assertion above. In the
-  current candidate, an already named node whose new predicate is behind the
-  active cursor can remain lazy on its first tick; that criterion remains **not
-  met**, and restart-independent progress is not established.
+  Candidate validation must also exercise whitespace refusals/conflicts, wrap,
+  behind-cursor naming/insertion, interruption, unknown errors, concurrent owners,
+  deadlines and restart replay. The five original sparse PostgreSQL cases pass
+  locally on the optimized combined candidate. These results do not replace the
+  first-tick assertion above or establish unconditional progress through saturated
+  conflicts, persistent locks or indefinitely repeated early restarts.
 
 - AC-33 (FR-28) Given the flag off and a fixed set of persisted rows that
   includes rows written by this change (`raw_type = 'ipfs_uri'`, a
@@ -4139,9 +4144,8 @@ then an atom shows its CID, as it does today.
 Before deploying, export the predicate registry and keep the file:
 `\copy (SELECT id, slug, label, updated_at FROM kg.predicates ORDER BY id) TO 'predicates-before-refinement.csv' CSV HEADER`.
 The predicate step can refine already-named lazy rows on its first tick, so
-this export must precede deployment. This precaution does not assert that the
-candidate satisfies AC-32 for every behind-cursor insertion; that gap remains
-open under the unchanged first-tick requirement.
+this export must precede deployment. Local sparse-case success is not a deployed
+acceptance claim or an unconditional overload/restart guarantee.
 It is the record of pre-change values that any later reversal needs.
 
 **Gateway for the backfill.** The runbook recommends a keyed dedicated
@@ -4406,16 +4410,30 @@ empty-table migration as an online production-lock guarantee. Confirm migrations
 0000–0005 remain ordered/unchanged and 0006 is pending exactly once. No down
 migration or blanket predicate/data reset is part of rollback.
 
-**Rollback.** Redeploy a known previous complete Core release with its entire
-frozen package graph, not only an older parser. The local rehearsal target is
-`a402f880600f92969dc8fb013ca0f69fc9a02420` (prior main, first-party atom packages
-`0.1.0` and protocol `4.0.0`). That target restores the older cancellation defect
-and is not a demonstrated crash remedy. Stop/drain every new worker before
-starting the old release; stale-worker overlap is unsupported. Rehearse with
-network inspection disabled on disposable data first; retain the pre-change
-export, promoted values and expanded schema. The new table, index and
-parse-result fields are inert for old code, and the row lock in the
-requeue action goes with the code. Redeployment stops the new code but
+**Rollback readiness and safe stop.** No complete known-good immutable V2 release
+set (all six image digests, provenance, configuration and schema compatibility)
+has been demonstrated. Do not prescribe a tag or parser-only downgrade as a
+recovery. Prior main `a402f880600f92969dc8fb013ca0f69fc9a02420` was a local
+source-based retention rehearsal only: it restores the older classifier crash.
+Published RC2 predates compatible IID parsing. The dependency-only ancestor
+retains data but restores predicate starvation. None is an approved fallback.
+
+Hold rollout and stop/drain every parse replica and ad-hoc executor/writer when
+refinement must stop. Parse and the resolver share a process; disabling fetching,
+URL inspection or the gateway pool does not stop predicate refinement. Stop also
+suspends parsing, CID resolution and requeue. Compose dependencies can restart
+parse when classifier/enrichment start, so verify actual process exit, closed KG
+sessions and claim/run ownership, and absence of continuing refinement. Stale
+workers with valid claims can still write old semantics; replaced-run guards do
+not make mixed releases safe. Preserve backups, exports and expanded schema.
+Forward-fix is the default recovery direction. Continuing an already healthy
+matching classifier on parsed backlog needs separately approved isolation.
+A full rollback requires owner-selected, rehearsed complete compatible digests;
+there is no such deployment recipe proven here. No down migration or reset is
+recommended. The following retained-data observations are local source rehearsal
+evidence, not evidence of a known-good deployed rollback release.
+
+Redeployment stops the new code but
 does not restore previously promoted data. Re-parsing on the previous
 version does not clear IPFS or vocabulary documents when that version
 produces no structured document, and does not restore raw types. Reversing

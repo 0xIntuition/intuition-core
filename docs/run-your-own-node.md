@@ -188,11 +188,11 @@ unhandled rejection; fatal handling remains strict. The supply-chain policy
 guard and audit are separate checks: current Zod `4.1.12` and ws `8.21.0`
 findings remain unresolved, and no risk waiver is supplied here.
 
-This candidate is not release acceptance. FR-27/AC-32 still require refinement
-on the first tick after an already-named node's predicate appears. The current
-raw-page sweep can miss that first tick behind its cursor, and frequent restarts
-can prevent tail progress; these remain open acceptance gaps. Deployment, live
-backfill and any acceptance change require their separate reviewed decision.
+The original FR-27/AC-32 first-tick requirement remains unchanged. The optimized
+candidate passes the original five sparse PostgreSQL cases locally, including
+V1/V2 and behind-cursor insert/name changes. Independent final review and rollout
+approval remain separate; saturation, persistent locks and repeated early restarts
+still limit progress. This is local evidence, not deployed acceptance.
 
 Before any approved activation, export the registry as below, record atom IDs,
 V1/V2 resolved/search/identity fields, stage attempts/leases and cache counts,
@@ -208,38 +208,68 @@ After activation, sample completions/readiness and terminal failures/leases
 separately, verify vocabulary is offline and V1/V2 reads remain compatible, and
 follow predicate progress through wrap rather than accepting only a first page.
 
-### Predicate sweep behavior and open first-tick gap
+### Predicate discovery, performance and restart limits
 
-The implementation handles at most 200 raw predicates per tick before
-eligibility filtering, including seeded, edited, unnamed and refused rows.
-JavaScript trim supplies consistent whitespace semantics, including tabs and
-NBSP. The resolve loop carries two process-local IDs (last handled and captured
-maximum) across ticks. Refusals, unique-slug conflicts and recognized row
-deadlines advance without changing those rows; they are retried after wrap.
-Only guarded lazy rows change `label`, `slug`, `updated_at`, and only successful
-refinements emit `kg predicate refined`. Returned refusal/conflict/deferred
-counts remain distinct; Prometheus currently exposes refined/conflict only.
+The selector returns genuinely eligible named lazy predicates before applying
+the 200-row limit. SQL and JavaScript use the same ECMAScript trim set, including
+tabs and NBSP; seeded/manual rows remain protected. A retained eligible cursor
+rotates after handled rows and wraps within the same tick to find names or
+inserts behind it. The public candidate action still returns an array of
+eligible rows; cursor bounds and deadline probes are optional additions.
 
-A finite high bound prevents continuous high-ID inserts holding a sweep open.
-Behind-cursor inserts/name changes wait until wrap, which does not meet the
-unchanged first-tick acceptance criterion. At full 200-row progress per call, N
-raw rows need ceil(N/200) calls per sweep (possibly an extra empty call after
-deletion). The default 10-second interval makes 500,000 rows about 6 h 57 min per
-uninterrupted sweep for the interval component alone; fetch/requeue/step
-work, backoff, budget yields and errors add delay. A full predicate page alone
-does not trigger an immediate retick. Restart resets the cursor and replays
-safely, but repeated early restarts can indefinitely delay later rows; there is
-no durable checkpoint or restart-independent liveness guarantee.
+Timed workers give each eligible range 800 ms of PostgreSQL statement allowance:
+a 25 ms predicate-first probe, an adaptive probe up to 500 ms, and the remaining
+allowance for a predicate-first retry, isolated by transactions/savepoints.
+The adaptive path chooses predicate-first for a small lazy registry and can
+scan nodes first for larger registries. Exhaustion uses a separate raw keyset
+fallback with its own retained cursor/high bound and 100 ms read allowance;
+100 ms is reserved for fallback work. Eligible and fallback processing share
+one 200-row/attempt cap and a bounded seen set, so overlap does not duplicate
+writes. Alternating normal and timed-out ticks retain fallback progress.
+These are logical row/attempt limits, not bounds on physical reads, planner
+work, arbitrary name bytes or Unicode allocations; no new index ships here.
 
-A 1,000 ms monotonic step budget stops starting rows; transaction-local lock and
-statement deadlines are at most 100 ms or the smaller remaining/previous limit.
-Settings restore on success/rollback. Selector and unknown failures propagate;
-recognized row deadlines defer. Abort observes any in-flight write to completion
-and retains the unprocessed suffix. Pool waits, network stalls and scheduling
-remain outside the server timers, so this is not a hard end-to-end or shutdown
-SLA. The row/page limit also does not bound arbitrary stored-name bytes, Unicode
-processing allocations or physical work on bloated indexes. Outer-transaction
-callers must restore/discard their cursor if they roll back the whole step.
+The primary monotonic row-work budget is 1,000 ms, starting when selected rows
+become available. Guarded writes respect at most 100 ms statement/lock deadlines,
+remaining budget and stricter caller settings; settings restore on success or
+rollback. Refusals, conflicts and recognized deadline deferrals advance without
+changing those rows. Unknown errors/cancellations propagate. Abort stops new
+rows and observes in-flight writes through commit/rollback. Server timers exclude
+pool/network waits and scheduling, so neither the sum of two eligible-range
+allowances nor these work budgets is a hard end-to-end or shutdown SLA.
+Outer-transaction callers must restore/discard cursors if the whole step rolls back.
+
+Only `label`, `slug`, `updated_at` change on qualifying guarded writes; each
+successful write emits `kg predicate refined`. Returned results distinguish
+refusal/conflict/deferred outcomes, selector/probe timeouts, recovered probes,
+fallback progress and yields. The production logger emits
+`kg predicate discovery deadline summary` immediately for the first deferred
+or recovered deadline class, then aggregates at most once per minute per class
+and logger. Repeated total discovery timeouts include no-progress call and
+fallback counts, without names/atom payloads. Prometheus still exposes only
+refined/conflict outcomes; no new metric or paging alert is installed.
+
+Ordinary sparse eligible names no longer wait for a raw-prefix sweep. Under a
+saturated prefix of eligible conflicts or persistent locks, a 200-attempt tick
+can still leave a later name untouched. Retaining cursors permits subsequent
+progress; repeatedly restarting before that progress can starve the tail.
+Cursors are process-local, replay is idempotent, and there is no durable
+checkpoint or unconditional restart/overload fairness guarantee. A full
+predicate page alone does not trigger an immediate retick; the default
+10-second reconciliation interval, other work and backoff add latency.
+The original FR-27/AC-32 criteria remain unchanged, without an overload waiver.
+
+Local synthetic measurements show a tradeoff, not a production SLA. The combined
+candidate's independent 60,000-unrelated-node harness took 3–6 ms for empty small
+registries, 7 ms for a new tail name and 4 ms for empty wrap. The implementer's
+nine-sample optimized-head benchmark with 100,000/500,000 nodes reported small
+registry medians 2.44/2.52 ms and new-name calls 3.17/2.91 ms. At 500,000 rows,
+all-named and sparse-tail medians were about 316 ms (sparse tail refined in 9/9
+first calls); sparse tail after 201 refusals was 797 ms, range 576–819 ms.
+The former raw selector was about 97 ms for all-named but missed sparse tail
+refinement. Adaptive/probe costs and deadline fallback vary with population,
+planning, contention and cache state. These supplied larger local benchmarks
+were not rerun on deployed data; capacity/lock rehearsal remains required.
 
 ### Fresh node
 
@@ -266,8 +296,8 @@ psql postgresql://intuition:intuition@localhost:5432/intuition_kg
 ```
 
 The predicate step can refine already-named lazy rows on the first tick of the
-new worker, so the export must precede deployment. FR-27/AC-32's general first-tick
-requirement remains unmet for behind-cursor inserts in the current candidate.
+new worker, so the export must precede deployment. The unchanged FR-27/AC-32 criteria still require independent final review;
+local sparse-case success does not waive overload/restart limitations.
 It is the record of pre-change values that any later reversal needs.
 
 **Gateway for the backfill.** Use a keyed dedicated gateway, for example a
@@ -663,16 +693,27 @@ edit `.env`, then `docker compose up -d workers-parse`.
 
 #### Rollback
 
-Restore a known prior complete Core release and its entire frozen dependency
-graph, not a parser-only downgrade. The local rehearsal target is prior main
-`a402f880600f92969dc8fb013ca0f69fc9a02420`, with first-party atom packages
-`0.1.0` and protocol `4.0.0`; it restores the older cancellation defect and is
-not a demonstrated crash remedy. Stop/drain all new workers and verify exit
-before starting old ones. Keep the expanded schema and pre-refinement export;
-do not run down migrations. Rehearse with network inspection disabled on a
-populated disposable copy first. The new table, index and parse-result fields
-are inert for old code, and the row lock in the requeue action goes with the
-code.
+No proven complete known-good V2 six-image digest set is available. Hold rollout
+and use stop/drain/forward-fix as the default recovery, preserving data and the
+expanded schema. Prior-main source retention tests are not a rollback release:
+`a402f880600f92969dc8fb013ca0f69fc9a02420` restores the old classifier crash;
+RC2 lacks compatible IID parsing; the dependency-only ancestor restores predicate
+starvation. None is prescribed as an operational fallback. A rollback requires
+owner-selected immutable digests for all six services, provenance, configuration
+and populated-data compatibility rehearsal, not a parser-only downgrade.
+
+Stop/drain all parse replicas and ad-hoc executors/writers and verify actual exit,
+closed KG sessions, live leases/run tokens and no continuing refinement. Parse,
+CID resolver, requeue and predicate refinement are inseparable in the current
+parse process. Fetching/URL switches or an empty gateway pool do not stop
+refinement. Stopping parse also stops parsing and CID/requeue progress. Compose
+classifier/enrichment dependencies may bring parse back; prevent inadvertent
+restart during recovery. Continuing a matching healthy classifier on parsed
+backlog requires separately approved isolation. Stale workers can still write
+while they own a run; guards reject replaced runs but do not authorize overlap.
+Keep backups, the pre-refinement export and expanded schema; no down migration,
+blanket reset or inferred slug ownership. The following are local source-based
+retention observations, not a verified deployed rollback procedure.
 
 Redeployment stops the new code but does not restore previously promoted
 data. Parsing again on the previous version does not clear IPFS or
