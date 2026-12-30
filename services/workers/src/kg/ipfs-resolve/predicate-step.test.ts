@@ -42,6 +42,7 @@ describe('predicate step (FR-27)', () => {
 		const { logger, entries } = capture();
 		const metrics = new WorkerMetrics();
 		const result = await runPredicateRefinementStep({
+			cursor: { afterId: null, throughId: null },
 			db: kg.db,
 			actions: kg.actions,
 			database: database(),
@@ -49,6 +50,9 @@ describe('predicate step (FR-27)', () => {
 			metrics,
 		});
 		expect(result).toEqual({
+			scanned: 1,
+			deferred: 0,
+			sweepComplete: true,
 			candidates: 1,
 			refined: 1,
 			slugConflicts: 0,
@@ -70,6 +74,7 @@ describe('predicate step (FR-27)', () => {
 		// A second step finds nothing to do and logs nothing.
 		expect(
 			await runPredicateRefinementStep({
+				cursor: { afterId: null, throughId: null },
 				db: kg.db,
 				actions: kg.actions,
 				database: database(),
@@ -84,18 +89,19 @@ describe('predicate step (FR-27)', () => {
 		const seen: unknown[] = [];
 		const actions: KgIpfsResolveActions = {
 			...kg.actions,
-			listPredicateRefinementCandidates: async (db, input) => {
+			listPredicateRefinementPage: async (db, input) => {
 				seen.push(input);
-				return kg.actions.listPredicateRefinementCandidates(db, input);
+				return kg.actions.listPredicateRefinementPage(db, input);
 			},
 		};
 		await runPredicateRefinementStep({
+			cursor: { afterId: null, throughId: null },
 			db: kg.db,
 			actions,
 			database: database(),
 			logger: capture().logger,
 		});
-		expect(seen).toEqual([{ limit: 200 }]);
+		expect(seen).toEqual([{ limit: 200, afterId: null, throughId: null, timeoutMs: 100 }]);
 	});
 
 	test('a slug conflict leaves the row lazy, is counted and not logged as refined', async () => {
@@ -106,6 +112,7 @@ describe('predicate step (FR-27)', () => {
 		const { logger, entries } = capture();
 		const metrics = new WorkerMetrics();
 		const result = await runPredicateRefinementStep({
+			cursor: { afterId: null, throughId: null },
 			db: kg.db,
 			actions: kg.actions,
 			database: database(),
@@ -136,6 +143,7 @@ describe('predicate step (FR-27)', () => {
 		};
 		expect(
 			await runPredicateRefinementStep({
+				cursor: { afterId: null, throughId: null },
 				db: kg.db,
 				actions: refusing,
 				database: database(),
@@ -146,13 +154,160 @@ describe('predicate step (FR-27)', () => {
 
 		const broken: KgIpfsResolveActions = {
 			...kg.actions,
-			listPredicateRefinementCandidates: async () => [{ id: HAS_TYPE, name: 'x' }],
+			listPredicateRefinementPage: async () => ({
+				rows: [{ id: HAS_TYPE, name: 'x' }],
+				throughId: HAS_TYPE,
+			}),
 			refinePredicateLabel: async () => {
 				throw new Error('connection reset');
 			},
 		};
 		await expect(
-			runPredicateRefinementStep({ db: kg.db, actions: broken, database: database(), logger })
+			runPredicateRefinementStep({
+				cursor: { afterId: null, throughId: null },
+				db: kg.db,
+				actions: broken,
+				database: database(),
+				logger,
+			})
 		).rejects.toThrow('connection reset');
+	});
+});
+
+describe('predicate cursor interruption and error semantics', () => {
+	function fixture() {
+		const kg = createInMemoryIpfsResolveKg();
+		kg.seedPredicate(HAS_TYPE);
+		kg.seedIpfsNode(HAS_TYPE, 'cid', { name: 'first' });
+		kg.seedPredicate(OTHER);
+		kg.seedIpfsNode(OTHER, 'cid', { name: 'second' });
+		const cursor = { afterId: null as string | null, throughId: null as string | null };
+		const input = {
+			db: kg.db,
+			actions: kg.actions,
+			database: database(),
+			logger: capture().logger,
+			cursor,
+		};
+		return { kg, cursor, input };
+	}
+
+	test('already aborted work makes no database call or cursor change', async () => {
+		const { kg, cursor, input } = fixture();
+		const stop = new AbortController();
+		stop.abort();
+		expect(await runPredicateRefinementStep({ ...input, signal: stop.signal })).toMatchObject({
+			scanned: 0,
+			refined: 0,
+		});
+		expect(kg.calls).toHaveLength(0);
+		expect(cursor).toEqual({ afterId: null, throughId: null });
+	});
+
+	test('abort after selection leaves the entire page pending', async () => {
+		const { kg, cursor, input } = fixture();
+		const stop = new AbortController();
+		const actions = {
+			...kg.actions,
+			listPredicateRefinementPage: async (
+				...args: Parameters<KgIpfsResolveActions['listPredicateRefinementPage']>
+			) => {
+				const page = await kg.actions.listPredicateRefinementPage(...args);
+				stop.abort();
+				return page;
+			},
+		};
+		expect(
+			await runPredicateRefinementStep({ ...input, actions, signal: stop.signal })
+		).toMatchObject({ scanned: 0 });
+		expect(cursor).toEqual({ afterId: null, throughId: null });
+		expect((await runPredicateRefinementStep(input)).refined).toBe(2);
+	});
+
+	test('abort during a write finishes that row and resumes its unprocessed suffix', async () => {
+		const { kg, cursor, input } = fixture();
+		const stop = new AbortController();
+		const actions = {
+			...kg.actions,
+			refinePredicateLabel: async (
+				...args: Parameters<KgIpfsResolveActions['refinePredicateLabel']>
+			) => {
+				const result = await kg.actions.refinePredicateLabel(...args);
+				stop.abort();
+				return result;
+			},
+		};
+		expect(
+			await runPredicateRefinementStep({ ...input, actions, signal: stop.signal })
+		).toMatchObject({ scanned: 1, refined: 1, sweepComplete: false });
+		expect(cursor.afterId).toBe(HAS_TYPE);
+		expect((await runPredicateRefinementStep(input)).refined).toBe(1);
+		expect(cursor).toEqual({ afterId: null, throughId: null });
+	});
+
+	test('unexpected write and selector errors propagate without advancing past failed work', async () => {
+		const { kg, cursor, input } = fixture();
+		const broken = {
+			...kg.actions,
+			refinePredicateLabel: async (
+				...args: Parameters<KgIpfsResolveActions['refinePredicateLabel']>
+			) => {
+				if (args[1].id === OTHER) throw new Error('connection reset');
+				return kg.actions.refinePredicateLabel(...args);
+			},
+		};
+		await expect(runPredicateRefinementStep({ ...input, actions: broken })).rejects.toThrow(
+			'connection reset'
+		);
+		expect(cursor.afterId).toBe(HAS_TYPE);
+		const before = { ...cursor };
+		await expect(
+			runPredicateRefinementStep({
+				...input,
+				actions: {
+					...kg.actions,
+					listPredicateRefinementPage: async () => {
+						throw new Error('selector timeout');
+					},
+				},
+			})
+		).rejects.toThrow('selector timeout');
+		expect(cursor).toEqual(before);
+		expect((await runPredicateRefinementStep(input)).refined).toBe(1);
+	});
+
+	test('elapsed work budget keeps the unstarted suffix for the next call', async () => {
+		const { kg, cursor, input } = fixture();
+		let elapsed = 0;
+		const actions = {
+			...kg.actions,
+			refinePredicateLabel: async (
+				...args: Parameters<KgIpfsResolveActions['refinePredicateLabel']>
+			) => {
+				const result = await kg.actions.refinePredicateLabel(...args);
+				elapsed = 1000;
+				return result;
+			},
+		};
+		expect(
+			await runPredicateRefinementStep({ ...input, actions, now: () => elapsed })
+		).toMatchObject({ scanned: 1, refined: 1, sweepComplete: false });
+		expect(cursor.afterId).toBe(HAS_TYPE);
+		expect((await runPredicateRefinementStep(input)).refined).toBe(1);
+	});
+
+	test('deadline deferral advances within the sweep and retries after wrap', async () => {
+		const { kg, input } = fixture();
+		const actions: KgIpfsResolveActions = {
+			...kg.actions,
+			refinePredicateLabel: async (_db, row) =>
+				row.id === HAS_TYPE ? { outcome: 'deferred' } : kg.actions.refinePredicateLabel(_db, row),
+		};
+		expect(await runPredicateRefinementStep({ ...input, actions })).toMatchObject({
+			deferred: 1,
+			refined: 1,
+			sweepComplete: true,
+		});
+		expect((await runPredicateRefinementStep(input)).refined).toBe(1);
 	});
 });

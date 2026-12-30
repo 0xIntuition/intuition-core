@@ -299,7 +299,11 @@ describeWithKg('resolve loop on Postgres', () => {
 
 			const tick = await runClockWhileIdle(
 				clock,
-				runKgIpfsResolveTick({ ...successor.input, signal: new AbortController().signal }),
+				runKgIpfsResolveTick({
+					predicateCursor: { afterId: null, throughId: null },
+					...successor.input,
+					signal: new AbortController().signal,
+				}),
 				{ idle }
 			);
 			expect(tick.settled && tick.value.resolve?.counts.resolved).toBe(10);
@@ -468,7 +472,11 @@ describeWithKg('resolve loop on Postgres', () => {
 				});
 				const tick = await runClockWhileIdle(
 					clock,
-					runKgIpfsResolveTick({ ...loopOwner.input, signal: new AbortController().signal }),
+					runKgIpfsResolveTick({
+						predicateCursor: { afterId: null, throughId: null },
+						...loopOwner.input,
+						signal: new AbortController().signal,
+					}),
 					{ idle: loopOwner.idle }
 				);
 				expect(tick.settled && tick.value.resolve?.counts.resolved).toBe(1);
@@ -540,7 +548,11 @@ describeWithKg('resolve loop on Postgres', () => {
 				});
 				const tick = await runClockWhileIdle(
 					clock,
-					runKgIpfsResolveTick({ ...loopOwner.input, signal: new AbortController().signal }),
+					runKgIpfsResolveTick({
+						predicateCursor: { afterId: null, throughId: null },
+						...loopOwner.input,
+						signal: new AbortController().signal,
+					}),
 					{ idle: loopOwner.idle }
 				);
 				expect(tick.settled && tick.value.claimRan).toBe(false);
@@ -594,7 +606,11 @@ describeWithKg('resolve loop on Postgres', () => {
 			const tick = () =>
 				runClockWhileIdle(
 					clock,
-					runKgIpfsResolveTick({ ...loopOwner.input, signal: new AbortController().signal }),
+					runKgIpfsResolveTick({
+						predicateCursor: { afterId: null, throughId: null },
+						...loopOwner.input,
+						signal: new AbortController().signal,
+					}),
 					{
 						idle: loopOwner.idle,
 					}
@@ -640,7 +656,11 @@ describeWithKg('resolve loop on Postgres', () => {
 			);
 			const tick = await runClockWhileIdle(
 				clock,
-				runKgIpfsResolveTick({ ...loopOwner.input, signal: new AbortController().signal }),
+				runKgIpfsResolveTick({
+					predicateCursor: { afterId: null, throughId: null },
+					...loopOwner.input,
+					signal: new AbortController().signal,
+				}),
 				{ idle: loopOwner.idle }
 			);
 			expect(tick.settled && tick.value.requeue?.requeuedNodeIds).toEqual([id]);
@@ -791,6 +811,7 @@ describeWithKg('resolve loop on Postgres', () => {
 				runClockWhileIdle(
 					clock,
 					runKgIpfsResolveTick({
+						predicateCursor: { afterId: null, throughId: null },
 						...loopOwner.input,
 						logger,
 						signal: new AbortController().signal,

@@ -843,7 +843,9 @@ async function runScenario(
 	const loopPool = createIpfsGatewayPool(config, { clock, fetchBytes: gateway.fetchBytes });
 	collect('loop pool JSON', JSON.stringify(loopPool));
 	collect('loop pool inspect', Bun.inspect(loopPool));
+	const predicateCursor = { afterId: null as string | null, throughId: null as string | null };
 	const tickInput = (signal: AbortSignal) => ({
+		predicateCursor,
 		db: backend.db,
 		actions: resolveActions,
 		database: breaker('database'),

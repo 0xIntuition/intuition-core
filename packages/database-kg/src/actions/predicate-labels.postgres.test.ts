@@ -10,7 +10,7 @@ import {
 	type KgTestDatabase,
 	kgTestServerUrl,
 } from '../testing/kg-test-db';
-import { listPredicateRefinementCandidates, refinePredicateLabel } from './predicate-labels';
+import { listPredicateRefinementPage, refinePredicateLabel } from './predicate-labels';
 
 const describeWithKg = kgTestServerUrl() ? describe : describe.skip;
 
@@ -69,8 +69,17 @@ describeWithKg('predicate refinement on Postgres', () => {
 		await kg?.drop();
 	});
 
-	test('lists only lazy rows of named non-baseline nodes', async () => {
-		expect(await listPredicateRefinementCandidates(db)).toEqual([
+	test('pages raw rows and exposes only non-baseline lazy string names', async () => {
+		const page = await listPredicateRefinementPage(db);
+		expect(page.rows.map((row) => row.id)).toEqual((await table(db)).map((row) => row.id));
+		expect(page.rows.find((row) => row.id === BASELINE_LAZY)?.name).toBeNull();
+		expect(page.rows.find((row) => row.id === EDITED)?.name).toBeNull();
+		expect(page.rows.find((row) => row.id === NUMERIC)?.name).toBeNull();
+		expect(
+			page.rows
+				.filter((row) => row.name !== null && row.name.trim() !== '')
+				.map((row) => ({ id: row.id, name: row.name?.trim() }))
+		).toEqual([
 			{ id: CONFLICT, name: 'taken' },
 			{ id: HAS_TYPE, name: 'has type' },
 		]);
@@ -150,9 +159,9 @@ describeWithKg('predicate refinement on Postgres', () => {
 
 	test('a row that appears after its node was parsed is a candidate at once', async () => {
 		await insertKgTestNodes(db, [{ id: LATE, dataResolved: { name: 'same as' } }]);
-		expect((await listPredicateRefinementCandidates(db)).map((c) => c.id)).not.toContain(LATE);
+		expect((await listPredicateRefinementPage(db)).rows.map((c) => c.id)).not.toContain(LATE);
 		await projectPredicate(db, LATE);
-		expect(await listPredicateRefinementCandidates(db)).toContainEqual({
+		expect((await listPredicateRefinementPage(db)).rows).toContainEqual({
 			id: LATE,
 			name: 'same as',
 		});
