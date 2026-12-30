@@ -191,3 +191,51 @@ describeWithKg('bounded predicate page locks', () => {
 		}
 	});
 });
+
+describeWithKg('eligible retry probe timeout isolation', () => {
+	test('both eligible probes preserve a caller transaction and its stricter settings after lock deadlines', async () => {
+		const kg = await fixture();
+		let release = () => {};
+		let holder: Promise<unknown> | undefined;
+		try {
+			let ready = () => {};
+			const locked = new Promise<void>((resolve) => {
+				ready = resolve;
+			});
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			holder = kg.connect({ max: 1 }).client.begin(async (tx) => {
+				await tx`LOCK TABLE kg.predicates IN ACCESS EXCLUSIVE MODE`;
+				ready();
+				await gate;
+			});
+			await locked;
+			const { listPredicateRefinementCandidates } = await import('./predicate-labels');
+			await kg.connection.db.transaction(async (tx) => {
+				await tx.execute(sql`SET LOCAL lock_timeout='20ms'`);
+				await tx.execute(sql`SET LOCAL statement_timeout='5s'`);
+				const before = await tx.execute(
+					sql`SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement`
+				);
+				await expect(listPredicateRefinementCandidates(tx, { timeoutMs: 800 })).rejects.toThrow();
+				expect(
+					await tx.execute(
+						sql`SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement`
+					)
+				).toEqual(before);
+				await tx.execute(sql`SELECT 1`);
+			});
+			release();
+			await holder;
+			holder = undefined;
+			expect(await listPredicateRefinementCandidates(kg.connection.db, { timeoutMs: 800 })).toEqual(
+				[{ id: ID, name: 'valid' }]
+			);
+		} finally {
+			release();
+			await holder;
+			await kg.drop();
+		}
+	});
+});
