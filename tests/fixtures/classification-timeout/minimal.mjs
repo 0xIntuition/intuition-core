@@ -1,6 +1,5 @@
 import { pathToFileURL } from 'node:url';
 
-const tree = process.argv[2] ?? 'baseline';
 const { readBoundedResponseText } = await import(
 	pathToFileURL(`${process.cwd()}/node_modules/@0xintuition/pipeline-runtime/dist/bounded-text.js`)
 );

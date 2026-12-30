@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 
-const tree = process.argv[2] ?? 'candidate';
 const base = process.cwd();
 const { readBoundedResponseText } = await import(
-	pathToFileURL(base + '/node_modules/@0xintuition/pipeline-runtime/dist/bounded-text.js')
+	pathToFileURL(`${base}/node_modules/@0xintuition/pipeline-runtime/dist/bounded-text.js`)
 );
 let unhandled = 0;
 process.on('unhandledRejection', (e) => {
@@ -44,7 +43,7 @@ for (const scenario of [
 		},
 		cancel() {
 			cancelCalls++;
-			return new Promise((resolve, reject) =>
+			return new Promise((_resolve, reject) =>
 				setTimeout(() => reject(new Error('late cancel rejection')), 30)
 			);
 		},

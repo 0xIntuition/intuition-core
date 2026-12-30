@@ -3,7 +3,6 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
-const tree = process.argv[2];
 const root = `${process.cwd()}/node_modules/@0xintuition`;
 const load = (p) => import(pathToFileURL(`${root}/${p}`));
 const names = [
@@ -25,7 +24,7 @@ for (const parent of names)
 		try {
 			const resolved = Bun.resolveSync(`@0xintuition/${dep}`, `${root}/${parent}/dist`);
 			console.log('EDGE', parent, dep, realpathSync(resolved));
-			assert.ok(realpathSync(resolved).startsWith(realpathSync(`${root}/${dep}`) + '/'));
+			assert.ok(realpathSync(resolved).startsWith(`${realpathSync(`${root}/${dep}`)}/`));
 		} catch (e) {
 			if (e.code !== 'MODULE_NOT_FOUND') throw e;
 		}

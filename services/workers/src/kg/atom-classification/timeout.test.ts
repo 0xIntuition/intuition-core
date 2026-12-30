@@ -16,13 +16,18 @@ const scenarios = [
 for (const [name, fixture, args] of scenarios) {
 	test(`published classifier: ${name}`, () => {
 		const path = fileURLToPath(
-			new URL(`./fixtures/classification-timeout/${fixture}`, import.meta.url)
+			new URL(`../../../../../tests/fixtures/classification-timeout/${fixture}`, import.meta.url)
 		);
 		const result = spawnSync(process.execPath, [path, 'core', ...args], {
-			cwd: fileURLToPath(new URL('..', import.meta.url)),
+			cwd: fileURLToPath(new URL('../../../../../', import.meta.url)),
 			encoding: 'utf8',
 			timeout: 10_000,
-			env: { ...process.env, ENGINE: '1' },
+			env: {
+				PATH: process.env.PATH,
+				TMPDIR: process.env.TMPDIR,
+				BUN_RUNTIME_TRANSPILER_CACHE_PATH: process.env.TMPDIR,
+				ENGINE: '1',
+			},
 		});
 		expect({
 			error: result.error?.message,
